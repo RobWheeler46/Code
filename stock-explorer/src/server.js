@@ -162,12 +162,13 @@ const once = fn => { const p = queue.catch(() => {}).then(fn); queue = p; return
 // and needs the owner (fresh code when sign-in is on) to switch it on. The protection pass below runs regardless, because stops must be kept.
 const AUTO = LC && process.env.AUTOTRADE_ALLOWED === 'yes' ? new AutoTrader({ db, lc: LC, maxOrderGbp: Number(process.env.AUTOTRADE_MAX_ORDER_GBP) || 250, maxNewPerDay: Number(process.env.AUTOTRADE_MAX_NEW_PER_DAY) || 3 }) : null;
 // The practice fill test the server runs itself, once, when the owner arms it (fresh code). Practice account only; see src/certtest.js.
-// Large, liquid, low priced US shares, in the order they are offered for the test. Only ones that passed the instrument check and are not certified yet are eligible.
+// Large, liquid, low priced US shares, offered for the test first. Only ones that passed the instrument check and are not certified yet are eligible.
 const CERT_PRIORITY = ['KO', 'PEP', 'CSCO', 'INTC', 'PFE', 'VZ', 'T', 'BAC', 'WFC', 'C', 'F', 'MO', 'KMI', 'CMCSA', 'GM', 'SLB', 'XOM', 'CVX', 'MRK', 'JNJ', 'PG', 'WMT', 'DIS', 'MSFT', 'JPM'];
 const CERT_DONE = new Set((process.env.T212_CERTIFIED || '').split(',').filter(Boolean));
 const certEligible = () => {
   const checks = Instruments.load(db), active = new Set(Shadow.activeUniverse(db).map(u => u[0]));
-  return CERT_PRIORITY.filter(s => active.has(s) && checks.get(s)?.ok && !(CERT_DONE.has(`LIMIT:${Instruments.tickerFor(s)}`) && CERT_DONE.has(`STOP:${Instruments.tickerFor(s)}`))).map(Instruments.tickerFor);
+  const order = [...CERT_PRIORITY, ...[...active].filter(s => !CERT_PRIORITY.includes(s))]; // after the favourites, every other share that passed the check; one above the price limit just fails the test before ordering anything
+  return order.filter(s => active.has(s) && checks.get(s)?.ok && !(CERT_DONE.has(`LIMIT:${Instruments.tickerFor(s)}`) && CERT_DONE.has(`STOP:${Instruments.tickerFor(s)}`))).map(Instruments.tickerFor);
 };
 const CERT = AUTO ? new CertTest({ db, lc: LC, quote: t => fetchQuote(Instruments.symbolFor(t)), eligible: certEligible, allowed: certEligible(), permanent: CERT_DONE }) : null;
 if (AUTO) {
