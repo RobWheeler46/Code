@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in | Stock Explorer AI</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main id="main" class="login">
+  <h1>Stock Explorer AI</h1>
+  <p class="sub">Sign in with your password and the six digit code from your authenticator app.</p>
+  <form id="f" class="card" autocomplete="on">
+    <label for="pw">Password</label>
+    <input id="pw" name="password" type="password" autocomplete="current-password" required>
+    <label for="code">Code from your authenticator app</label>
+    <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required aria-describedby="hint">
+    <p id="hint" class="sub">Lost your phone? Type one of your recovery codes here instead. Each works once.</p>
+    <p class="err" id="err" role="alert"></p>
+    <button class="b" id="go">Sign in</button>
+  </form>
+</main>
+<script src="/login.js"></script>
+</body>
+</html>

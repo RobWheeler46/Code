@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Explorer AI</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <div id="banner" role="status"></div>
+  <div class="bar">
+    <h1>Stock Explorer AI</h1>
+    <div class="level" role="group" aria-label="Level of detail">
+      <button type="button" data-level="simple">Simple</button>
+      <button type="button" data-level="advanced">Advanced</button>
+    </div>
+    <span id="stopwrap"><button type="button" class="b danger" id="stopall">Stop all trading</button> <button type="button" class="help" data-help="stop_all" aria-label="What does Stop all trading do?">?</button></span>
+    <button type="button" class="link" id="signout" hidden>Sign out</button>
+  </div>
+  <p id="stopmsg" role="status" hidden></p>
+  <nav id="nav" aria-label="Main"></nav>
+</header>
+<main id="main" tabindex="-1"></main>
+<div id="pop" role="tooltip" hidden></div>
+<dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
+<script src="/app.js"></script>
+</body>
+</html>

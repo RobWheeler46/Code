@@ -1,0 +1,1 @@
+{ "version": "0.0.1", "configurations": [ { "name": "stock-explorer", "runtimeExecutable": "node", "runtimeArgs": ["src/server.js"], "port": 8070 } ] }
