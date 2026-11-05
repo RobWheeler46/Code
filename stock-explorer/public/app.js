@@ -176,7 +176,7 @@ function brokerCard() {
   if (!b.configured) return head3 + '<p class="sub">Not connected. Set the demo key and secret on the server to turn this on.</p>';
   const issues = [b.halt && `Trading is stopped: ${b.halt.replaceAll('_', ' ').toLowerCase()}.`, ...b.unknown.map(u => `An order for ${u.ticker} has an unknown result and must be checked.`),
     ...b.unprotected.map(u => `${u.ticker}: ${u.held} shares held, ${u.covered} covered by a stop.`)].filter(Boolean);
-  return head3 + `<div class="card">${issues.length ? issues.map(i => `<p class="err">${esc(i)}</p>`).join('') : '<p><b>All clear.</b> Every share held has a stop and the broker agrees with us.</p>'}
+  return head3 + `<div class="card">${issues.length ? issues.map(i => `<p class="err">${esc(i)}</p>`).join('') : '<p><b>All clear.</b> Every share held has a stop and the broker agrees with us.</p>'}<p class="sub"><b>${(b.certified ?? []).length}</b> ${(b.certified ?? []).length === 1 ? 'share is' : 'shares are'} certified for practice trading${(b.certified ?? []).length ? `: ${esc([...b.certified].sort().join(', '))}` : ''}.</p>
     <div class="row"><button class="b alt" data-br="sync">Check broker now</button>
       ${S.auth?.required && b.halt ? '<input id="brcode" inputmode="numeric" autocomplete="one-time-code" size="10" placeholder="Fresh code" aria-label="Fresh code from your authenticator app">' : ''}
       <button class="b alt" data-br="clear-halt" ${b.halt ? '' : 'disabled'}>Resume after checks</button></div></div>` + instrumentsNote() +
