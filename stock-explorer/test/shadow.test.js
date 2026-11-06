@@ -350,6 +350,8 @@ test('a small correction to an old day is ignored and recorded, so one corrected
   const small = await S.update(db, { fetchImpl: yahoo('2026-11-02', { tweak: { reviseOld: { sym: 'MSFT', pct: 0.01 } } }), now: day('2026-11-03') });
   assert.equal(small.ok, true, small.issues?.join()); assert.ok(kept != null, 'the corrected day is one we hold'); assert.equal(S.view(db).revisions, 1);
   assert.equal(db.prepare("select c from shadow_bars where symbol='MSFT' and date=?").get(date)?.c, kept, 'the price we stored is kept');
+  const four = await S.update(db, { fetchImpl: yahoo('2026-11-02', { tweak: { reviseOld: { sym: 'MSFT', pct: 0.04 } } }), now: day('2026-11-03', 0.5) });
+  assert.equal(four.ok, true, 'one old day 4 percent out is an isolated correction (United Utilities, 26 September 2022 was 3.7 percent)');
   const big = await S.update(db, { fetchImpl: yahoo('2026-11-02', { tweak: { reviseOld: { sym: 'MSFT', pct: 0.1 } } }), now: day('2026-11-03', 1) });
   assert.equal(big.ok, false); assert.match(big.issues.join(), /MSFT: DATA_REVISED@.* \(10\.0 percent\)/);
 });
