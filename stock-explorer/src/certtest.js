@@ -8,7 +8,7 @@
 import { plan } from './fillplan.js';
 
 const MIN = 60e3;
-export const CERT = { qty: 1, maxNotionalUsd: 700, expireMs: 3 * 864e5, fillWaitMs: 10 * MIN, exitWaitMs: 15 * MIN, quoteMaxAgeS: 1800 };
+export const CERT = { qty: 1, maxNotionalUsd: 1500, expireMs: 3 * 864e5, fillWaitMs: 10 * MIN, exitWaitMs: 15 * MIN, quoteMaxAgeS: 1800 };
 export const MAX_QUEUE = 20;
 export const ACTIVE = ['ARMED', 'ENTRY', 'EXIT'];
 // New York time decides the US session whatever the clocks in each country are doing. The test only starts from 10:15 to 15:15 there: at least 45 minutes after the open,
