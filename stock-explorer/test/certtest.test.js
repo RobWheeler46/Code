@@ -27,7 +27,7 @@ test('arming: only the named share, once, and it waits for an open market, a fre
   assert.equal(r.ct.arm('VOD_EQ').ok, true); assert.equal(r.ct.cancel().ok, true); assert.equal(r.ct.state(), 'CANCELLED');
 });
 
-test('a full pass: buy, the stop for exactly that share, sell, flat; the temporary permission is gone afterwards and nothing is certified', async () => {
+test('a full pass: buy, the stop for exactly that share, sell, flat; a pass keeps the permission, a failure takes it away', async () => {
   const r = rig(); r.ct.arm('VOD_EQ');
   const a = await r.ct.step(); assert.equal(a.state, 'ENTRY'); assert.equal(r.st.orders.length, 1); assert.ok(certified(r).includes('STOP:VOD_EQ'), 'granted only while it runs');
   assert.equal(r.st.orders[0].limitPrice, 71.4); assert.equal(r.st.orders[0].quantity, 1);
@@ -38,7 +38,7 @@ test('a full pass: buy, the stop for exactly that share, sell, flat; the tempora
   for (let i = 0; i < 4 && sellOrders(r).length === 0; i++) await r.ct.step();
   assert.equal(sellOrders(r).length, 1); assert.equal(sellOrders(r)[0].limitPrice, 68.6); r.st.fill(sellOrders(r)[0].id);
   const end = await r.ct.step(); assert.equal(end.state, 'PASSED', end.note); assert.equal(r.st.pos.VOD_EQ, 0);
-  assert.deepEqual(certified(r), [], 'the permission was only for the test'); assert.equal(r.ct.status().certifyLine, 'LIMIT:VOD_EQ,STOP:VOD_EQ'); assert.ok(r.ct.status().log.length >= 4);
+  assert.deepEqual(certified(r).sort(), ['LIMIT:VOD_EQ', 'STOP:VOD_EQ'], 'a pass certifies the share for practice trading'); assert.equal(r.ct.status().certified, 1); assert.equal(r.ct.status().certifyLine, 'LIMIT:VOD_EQ,STOP:VOD_EQ'); assert.ok(r.ct.status().log.length >= 4);
   assert.equal(r.ct.arm('VOD_EQ').ok, true, 'it can be run again later, but only by arming it again');
 });
 
@@ -84,7 +84,7 @@ async function drive(r) {
   throw new Error('the test did not finish');
 }
 
-test('several shares in one go: one arming, each tested in turn and certified for nothing, and the certify line lists every pass', async () => {
+test('several shares in one go: one arming, each tested in turn and certified when it passes, and the certify line lists every pass', async () => {
   const r = rig({ allowed: ['VOD_EQ', 'BAR_EQ', 'BAZ_EQ'] });
   assert.equal(r.ct.arm(['VOD_EQ', 'BAR_EQ', 'BAZ_EQ', 'NOPE_EQ']).reason, 'NOT_ALLOWED', 'one ineligible share refuses the whole list');
   assert.deepEqual(r.ct.arm(['VOD_EQ', 'BAR_EQ', 'BAZ_EQ']), { ok: true, tickers: ['VOD_EQ', 'BAR_EQ', 'BAZ_EQ'] });
@@ -93,7 +93,7 @@ test('several shares in one go: one arming, each tested in turn and certified fo
   const second = await drive(r); assert.deepEqual([second.state, second.ticker, second.next], ['PASSED', 'BAR_EQ', 'BAZ_EQ']);
   const third = await drive(r); assert.deepEqual([third.state, third.ticker, third.next], ['PASSED', 'BAZ_EQ', null]);
   const s = r.ct.status(); assert.deepEqual(s.queue.map(x => x.status), ['PASSED', 'PASSED', 'PASSED']);
-  assert.equal(s.certifyLine, 'LIMIT:VOD_EQ,STOP:VOD_EQ,LIMIT:BAR_EQ,STOP:BAR_EQ,LIMIT:BAZ_EQ,STOP:BAZ_EQ'); assert.deepEqual([...r.ex.cap], [], 'no permission is left behind for any share');
+  assert.equal(s.certifyLine, 'LIMIT:VOD_EQ,STOP:VOD_EQ,LIMIT:BAR_EQ,STOP:BAR_EQ,LIMIT:BAZ_EQ,STOP:BAZ_EQ'); assert.equal(r.ex.cap.size, 6, 'each pass is certified for practice trading');
   assert.equal(r.st.pos.VOD_EQ + r.st.pos.BAR_EQ + r.st.pos.BAZ_EQ, 0, 'the account is flat');
 });
 
@@ -113,4 +113,15 @@ test('cancelling before anything is ordered cancels the whole queue; no more tha
   const names = Array.from({ length: 22 }, (_, i) => 'S' + i + '_EQ'), r = rig({ allowed: names, open: false });
   assert.equal(r.ct.arm(names).tickers.length, 20);
   assert.equal(r.ct.cancel().ok, true); assert.deepEqual(r.ct.status().queue.map(x => x.status), Array(20).fill('CANCELLED'));
+});
+
+test('hands-off mode: it queues the next ready shares by itself in the window, remembers passes across a restart, drops a share after two failures, and a cancel pauses it', async () => {
+  const r = rig({ allowed: ['VOD_EQ', 'BAR_EQ'] });
+  assert.equal(r.ct.autoOn(), true); assert.deepEqual(r.ct.autoArm().tickers, ['VOD_EQ', 'BAR_EQ']); assert.equal(r.ct.autoArm().ok, false, 'not while a test is queued');
+  for (const t of ['VOD_EQ', 'BAR_EQ']) { r.ct.save({ state: 'ENTRY', ticker: t }); r.ct.end('FAILED', 'x'); r.ct.db.prepare("update cert_queue set status='QUEUED'").run(); }
+  assert.deepEqual(r.ct.eligible(), ['VOD_EQ', 'BAR_EQ'], 'one failure each is not enough'); r.ct.save({ ticker: 'VOD_EQ' }); r.ct.end('FAILED', 'x');
+  assert.deepEqual(r.ct.eligible(), ['BAR_EQ'], 'two failures and it is left alone');
+  r.ct.save({ ticker: 'BAR_EQ' }); r.ct.end('PASSED', 'ok'); assert.ok(r.ex.cap.has('STOP:BAR_EQ'));
+  r.ex.cap.clear(); const again = new (r.ct.constructor)({ db: r.ct.db, lc: r.ct.lc, quote: r.ct.quote, allowed: r.ct.allowed }); assert.ok(r.ex.cap.has('STOP:BAR_EQ') && r.ex.cap.has('LIMIT:BAR_EQ'), 'restored from the database');
+  const p = rig({ allowed: ['VOD_EQ'] }); p.ct.arm('VOD_EQ'); p.ct.cancel(); assert.equal(p.ct.autoOn(), false); assert.equal(p.ct.autoArm().ok, false);
 });

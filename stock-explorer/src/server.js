@@ -178,6 +178,8 @@ if (AUTO) {
     const t = Date.now(), j = due(t, last);
     if (j.place && AUTO.enabled()) { last.place = t; once(() => AUTO.placeNew()).then(r => r.placed && console.log('[auto] placed', r.placed), warn('place')); }
     if (j.sync) { last.sync = t; once(() => AUTO.cycle()).catch(warn('cycle')); }
+    if (LC && t - (last.ins ?? 0) > 6 * 36e5) { last.ins = t; once(() => Instruments.verify({ db, adapter: LC.a, universe: Shadow.activeUniverse(db).filter(u => !Shadow.isUK(u[0])) })).catch(warn('instruments')); } // keeps the share check fresh, so new shares become testable without a click
+    if (CERT && !CERT_ACTIVE.includes(CERT.state()) && process.env.EODHD_API_KEY) { const a = CERT.autoArm(); if (a.ok) console.log('[certtest] automatically queued', a.tickers.join(', ')); }
     if (CERT && CERT_ACTIVE.includes(CERT.state())) once(() => CERT.step()).then(r => { if (r.finished) { console.log('[certtest]', r.ticker, r.state, r.note); ALERTS?.send({ key: 'certtest:' + Date.now(), title: `Practice fill test ${r.ticker ?? ''} ${r.state.toLowerCase()}`, message: r.note + (r.next ? ` Next: ${r.next}.` : ''), priority: r.state === 'PASSED' ? 3 : 5, tags: r.state === 'PASSED' ? 'white_check_mark' : 'warning' }); } }, warn('certtest'));
   }, 60000).unref();
   console.log('[auto] automatic practice orders are permitted here; they are', AUTO.enabled() ? 'ON' : 'OFF');
@@ -261,6 +263,12 @@ async function route(req, res, url) {
     if (!list.length) throw new Problem(409, 'No shares ready to test', 'Run the share check on the Practice account page first: only shares that passed it are offered.');
     const r = CERT.arm(list); if (!r.ok) throw new Problem(409, 'Not armed', r.reason === 'NOT_ALLOWED' ? 'Those shares are not eligible.' : 'A test is already armed or running.');
     return send(res, 200, CERT.status());
+  }
+  if (p === '/api/v1/certtest/auto' && m === 'POST') { // hands-off certification on or off: turning it on needs a fresh code, because it places practice orders without being asked each time
+    if (!CERT) throw new Problem(403, 'Not available here', 'It needs the practice broker keys on the server.');
+    const b = await body(req), on = b.on === true;
+    if (on && AUTH && !AUTH.stepUp(String(b.code ?? ''))) throw new Problem(403, 'A fresh code is needed', 'Enter the current code from your authenticator app. A code works once, so after signing in wait for the next one.');
+    CERT.setAuto(on); return send(res, 200, CERT.status());
   }
   if (p === '/api/v1/certtest/cancel' && m === 'POST') {
     if (!CERT) throw new Problem(403, 'Not available here', 'It needs the practice broker keys on the server.');

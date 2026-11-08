@@ -9,7 +9,7 @@ import { plan } from './fillplan.js';
 
 const MIN = 60e3;
 export const CERT = { qty: 1, maxNotionalUsd: 1500, expireMs: 3 * 864e5, fillWaitMs: 10 * MIN, exitWaitMs: 15 * MIN, quoteMaxAgeS: 1800 };
-export const MAX_QUEUE = 20;
+export const MAX_QUEUE = 20, MAX_FAILS = 2; // a share that fails its test twice is left alone until the owner looks at it
 export const ACTIVE = ['ARMED', 'ENTRY', 'EXIT'];
 // New York time decides the US session whatever the clocks in each country are doing. The test only starts from 10:15 to 15:15 there: at least 45 minutes after the open,
 // because the price comes from a feed that can be 15 to 20 minutes behind and a quote from before the open says nothing about where the market is now (the first server
@@ -24,10 +24,21 @@ const windowOk = usSettled;
 export class CertTest {
   constructor({ db, lc, quote, now = Date.now, allowed = ['AAPL_US_EQ'], eligible, isOpen = windowOk, permanent = new Set() }) {
     Object.assign(this, { db, lc, quote, now, allowed, isOpen, permanent });
-    this.eligible = eligible ?? (() => this.allowed); // the shares that may be queued: the server passes the ones that passed the instrument check and are not certified yet
+    const base = eligible ?? (() => this.allowed); // the shares that may be queued: the server passes the ones that passed the instrument check and are not certified yet
+    db.exec('create table if not exists cert_passed(ticker text primary key, at integer not null); create table if not exists cert_fails(ticker text primary key, n integer not null); create table if not exists cert_auto(id integer primary key check(id = 1), on_ integer not null)');
+    this.eligible = () => base().filter(t => (db.prepare('select n from cert_fails where ticker=?').get(t)?.n ?? 0) < MAX_FAILS);
+    for (const { ticker } of db.prepare('select ticker from cert_passed').all()) this.remember(ticker); // a share that passed its practice test stays certified for practice trading after every restart
     db.exec('create table if not exists cert_queue(ticker text primary key, pos integer not null, status text not null, note text, at integer)');
     db.exec(`create table if not exists cert_test(id integer primary key check(id = 1), state text not null, ticker text not null, armed_at integer not null, started_at integer, key text,
       price real, limit_px real, stop_px real, exit_px real, note text, finished_at integer, log text not null default '[]')`);
+  }
+  remember(ticker) { for (const c of [`LIMIT:${ticker}`, `STOP:${ticker}`]) { this.lc.ex.cap.add(c); this.permanent.add(c); } }
+  autoOn = () => (this.db.prepare('select on_ from cert_auto where id=1').get()?.on_ ?? 1) === 1; // on unless the owner paused it
+  setAuto(on) { this.db.prepare('insert into cert_auto values(1, ?) on conflict(id) do update set on_=excluded.on_').run(on ? 1 : 0); }
+  // Hands-off mode: during the US window, when no test is running, queue the next shares that are ready. Practice account only; the go live checklist still reads the owner's own list.
+  autoArm() {
+    if (!this.autoOn() || ACTIVE.includes(this.state()) || !this.isOpen(this.now()) || this.lc.ex.halted()) return { ok: false };
+    const list = this.eligible().slice(0, MAX_QUEUE); return list.length ? this.arm(list) : { ok: false, reason: 'NOTHING_TO_TEST' };
   }
   row = () => this.db.prepare('select * from cert_test where id=1').get() ?? null;
   state = () => this.row()?.state ?? 'IDLE';
@@ -37,7 +48,7 @@ export class CertTest {
   status() {
     const r = this.row(), queue = this.db.prepare('select ticker, status, note, at from cert_queue order by pos').all();
     const passed = queue.length ? queue.filter(x => x.status === 'PASSED').map(x => x.ticker) : r?.state === 'PASSED' ? [r.ticker] : []; // an older single test, from before there was a queue
-    return { available: true, allowed: this.allowed, candidates: this.eligible(), state: r?.state ?? 'IDLE', ticker: r?.ticker ?? null, armedAt: r ? new Date(r.armed_at).toISOString() : null, price: r?.price ?? null, limit: r?.limit_px ?? null,
+    return { available: true, auto: this.autoOn(), certified: this.db.prepare('select count(*) n from cert_passed').get().n, allowed: this.allowed, candidates: this.eligible(), state: r?.state ?? 'IDLE', ticker: r?.ticker ?? null, armedAt: r ? new Date(r.armed_at).toISOString() : null, price: r?.price ?? null, limit: r?.limit_px ?? null,
       stop: r?.stop_px ?? null, exit: r?.exit_px ?? null, note: r?.note ?? null, log: JSON.parse(r?.log ?? '[]'), queue: queue.map(x => ({ ...x, at: x.at ? new Date(x.at).toISOString() : null })),
       certifyLine: passed.length ? passed.flatMap(t => [`LIMIT:${t}`, `STOP:${t}`]).join(',') : null };
   }
@@ -56,12 +67,15 @@ export class CertTest {
   }
   cancel() { // only before anything is ordered: once a share is held the test must finish, because it ends by selling it
     if (this.state() !== 'ARMED') return { ok: false, reason: 'NOT_ARMED' };
+    this.setAuto(false); // otherwise it would be queued again a minute later
     this.save({ state: 'CANCELLED', finished_at: this.now(), note: 'Cancelled by the owner before anything was ordered.' });
     this.db.prepare("update cert_queue set status='CANCELLED', note='Cancelled by the owner.' where status in ('ARMED','QUEUED')").run(); return { ok: true };
   }
   grant(ticker) { for (const c of [`LIMIT:${ticker}`, `STOP:${ticker}`]) this.lc.ex.cap.add(c); } // only for the test's own orders
   end(state, note) {
     const r = this.row(); if (r) for (const c of [`LIMIT:${r.ticker}`, `STOP:${r.ticker}`]) if (!this.permanent.has(c)) this.lc.ex.cap.delete(c);
+    if (r && state === 'PASSED') { this.db.prepare('insert or replace into cert_passed values(?,?)').run(r.ticker, this.now()); this.remember(r.ticker); this.db.prepare('delete from cert_fails where ticker=?').run(r.ticker); }
+    if (r && state === 'FAILED') this.db.prepare('insert into cert_fails values(?,1) on conflict(ticker) do update set n=n+1').run(r.ticker);
     this.save({ state, note: String(note).slice(0, 300), finished_at: this.now() }); this.say(`${state}: ${note}`);
     this.db.prepare('update cert_queue set status=?, note=?, at=? where ticker=?').run(state, String(note).slice(0, 200), this.now(), r?.ticker ?? '');
     // The next share in the queue starts at once, unless this one left something to look at: a halt, or a test share still held.
