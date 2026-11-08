@@ -243,6 +243,15 @@ function compareSection(sh) {
 }
 const accountsNote = a => a?.have > 0 ? `Company accounts data is on for ${a.have} of ${a.of} shares (newest filing ${a.newest}), so the quality and value ideas count. ${help('accounts_data')}`
   : `Company accounts data is off${a?.configured ? '' : ' (the server has no contact set for the filings database)'}, so scores use price trend and chart signals only. ${help('chart_only')}`;
+// Automatic practice buys against the paper run's own fills for the same decisions.
+function execSection() {
+  const e = S.ex, title = '<h3>Do practice fills match the paper run?</h3>';
+  if (!e) return title + '<p class="sub">Not loaded yet.</p>';
+  const s = e.summary;
+  if (!s.placed) return title + '<p class="sub">No automatic practice buys yet. Once the practice account buys what the paper run decided, each fill price is compared here with the price the paper run assumed.</p>';
+  const line = `${s.filled} of ${s.placed} automatic buy${s.placed === 1 ? '' : 's'} filled${s.notFilled ? `, ${s.notFilled} did not` : ''}. ${s.compared ? `Across ${s.compared} compared, practice paid on average ${pc(s.meanDiffPct)} against the paper run's price (worst ${pc(s.worstDiffPct)}). The paper run assumes a small spread, so a gap near zero means its costs are about right.` : 'None can be compared with a paper fill yet.'}`;
+  return title + `<p class="sub">${esc(line)}</p>` + (adv() ? table(['Decided', 'Share', 'Result', '#Practice price', '#Paper price', '#Gap'], e.rows.map(r => tr([esc(r.date), esc(r.symbol), esc(r.status), num(r.practice == null ? '-' : usd(r.practice)), num(r.paper == null ? '-' : usd(r.paper)), num(r.diffPct == null ? '-' : pc(r.diffPct))]))) : '');
+}
 // Practice fills against the price feed: the free way to learn whether the feed can be trusted where it matters.
 function feedSection() {
   const f = S.fc, title = `<h3>Does the price feed agree with real fills? ${help('feed_check')}</h3>`;
@@ -472,7 +481,7 @@ function maybeLoadCt() {
   api('GET', '/api/v1/certtest').then(j => { S.ct = j; }, () => {}).finally(() => { S.ctBusy = false; S.ctAt = Date.now(); if (S.ct && ['ARMED', 'ENTRY', 'EXIT'].includes(S.ct.state)) setTimeout(render, 16000); render(); });
 }
 function practicePage() {
-  return head('Practice account', 'Your Trading 212 practice account: pretend money, real orders, so it shows how execution behaves. Nothing here touches real money.') + stopAllNote() + (brokerCard() || '<p class="sub">Loading...</p>') + certCard();
+  return head('Practice account', 'Your Trading 212 practice account: pretend money, real orders, so it shows how execution behaves. Nothing here touches real money.') + stopAllNote() + (brokerCard() || '<p class="sub">Loading...</p>') + execSection() + certCard();
 }
 
 // What the stop did, in plain words.
@@ -638,7 +647,7 @@ addEventListener('hashchange', () => { hidePop(); render(); $('#main').focus(); 
   $('#signout').hidden = !S.auth.required;
   // What Today needs, fetched together. Until it all arrives Today says it is checking; it never shows "healthy" for something it has not looked at.
   const get = u => api('GET', u).catch(() => null);
-  [S.br, S.au, S.al, S.ins, S.sh, S.fc, S.ct] = await Promise.all(['/api/v1/broker', '/api/v1/auto', '/api/v1/alerts', '/api/v1/instruments', '/api/v1/shadow', '/api/v1/feedcheck', '/api/v1/certtest'].map(get));
+  [S.br, S.au, S.al, S.ins, S.sh, S.fc, S.ct, S.ex] = await Promise.all(['/api/v1/broker', '/api/v1/auto', '/api/v1/alerts', '/api/v1/instruments', '/api/v1/shadow', '/api/v1/feedcheck', '/api/v1/certtest', '/api/v1/execcheck'].map(get));
   S.ready = true; render();
   // The fictional simulator loads after, because only the Lab's Simulator section needs it and its runs are slower to open.
   await refreshRuns();

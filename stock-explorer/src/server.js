@@ -25,6 +25,7 @@ import * as Instruments from './instruments.js';
 import { stopAll } from './killswitch.js';
 import * as GoLive from './golive.js';
 import * as FeedCheck from './feedcheck.js';
+import * as ExecCheck from './execcheck.js';
 import { explain, METRIC_IDS } from './metrics.js';
 import { GLOSSARY, GLOSSARY_VERSION } from './glossary.js';
 
@@ -237,6 +238,7 @@ async function route(req, res, url) {
     return send(res, 200, GoLive.evaluate(GoLive.collect(db, process.env, { alertConfigured: !!ALERTS, haltNow: LC?.ex.halted() ?? null, paper: Shadow.compare(Shadow.load(db)?.nav),
       signal: sig ? { verdict: sig.verdict, decisionDays: sig.decisionDays } : null, feed: FeedCheck.report(db).summary })));
   }
+  if (p === '/api/v1/execcheck' && m === 'GET') return send(res, 200, ExecCheck.report(db, Shadow.load(db))); // automatic practice buys against the paper run's own fills; read only
   if (p === '/api/v1/feedcheck' && m === 'GET') return send(res, 200, FeedCheck.report(db)); // practice fills against the data feed; read only
   if (p === '/api/v1/golive/attest' && m === 'POST') {
     const b = await body(req); if (!GoLive.attest(db, String(b.item), b.on === true)) throw new Problem(422, 'Unknown checklist item');
