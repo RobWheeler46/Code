@@ -126,9 +126,15 @@ const brokerView = () => !LC ? { configured: false } : { configured: true, halt:
 Shadow.init(db);
 let updating = null, checked = null, councilCache = null; // one real-data update at a time; the last signal check
 const runShadow = () => (updating ??= Shadow.update(db).then(r => { if (r.ok) setImmediate(() => { // after the reply has gone out: sealing scores a few hundred shares, which can take a while on the first run after a restart
-    try { sealCouncil(); } catch (e) { console.log('[council seal failed]', e.message); } try { const b = dailyBackup(db, path.join(dataDir, 'backups')); console.log('[backup]', path.basename(b.file), b.bytes, 'bytes'); } catch (e) { console.log('[backup failed]', e.message); } }); return r; }).finally(() => { updating = null; })); // new sessions seal that day's opinions, never blocking the update
+    warmResearch(); try { const b = dailyBackup(db, path.join(dataDir, 'backups')); console.log('[backup]', path.basename(b.file), b.bytes, 'bytes'); } catch (e) { console.log('[backup failed]', e.message); } }); return r; }).finally(() => { updating = null; })); // new sessions seal that day's opinions, never blocking the update
 // Research only long history check: fetch about fifteen years of the same shares, then analyse on a worker thread. Nothing else reads the result.
 let longJob = { state: 'idle' };
+// The long history runs by itself about once a month, in the quiet hours (03:00 to 05:59 UTC), once there are real prices. The button under Advanced still works.
+setTimeout(() => setImmediate(warmResearch), 90e3).unref();
+setInterval(() => {
+  const h = new Date().getUTCHours(), r = Long.load(db);
+  if (process.env.EODHD_API_KEY && h >= 3 && h <= 5 && longJob.state !== 'fetching' && longJob.state !== 'analysing' && Shadow.buildData(db) && (!r || Date.now() - Date.parse(r.at) > 30 * 864e5)) { console.log('[long history] monthly run'); startLong(); }
+}, 36e5).unref();
 const longStatus = () => ({ ...longJob, result: Long.load(db), keySet: !!process.env.EODHD_API_KEY });
 function startLong() {
   if (longJob.state === 'fetching' || longJob.state === 'analysing') return;
@@ -141,6 +147,11 @@ function startLong() {
     if (!res.ok || !res.result?.ok) throw new Error(res.error ?? res.result?.reason ?? 'The check did not finish.');
     Long.save(db, res.result); longJob = { ...longJob, state: 'done', finishedAt: new Date().toISOString() }; console.log('[long history] done', res.result.shares, 'shares', res.result.sessions, 'sessions, verdict', res.result.verdict);
   })().catch(e => { longJob = { ...longJob, state: 'error', error: String(e.message).slice(0, 400) }; console.log('[long history] stopped:', longJob.error); });
+}
+// The research pages load by themselves, so their results are worked out ahead of time: after each fetch, and once shortly after a start. Never fatal.
+function warmResearch() {
+  try { sealCouncil(); } catch (e) { console.log('[council seal failed]', e.message); }
+  try { const D = Shadow.buildData(db); if (D && checked?.total !== D.total) checked = { total: D.total, result: signalCheck(D) }; } catch (e) { console.log('[signal check failed]', e.message); }
 }
 function sealCouncil() { // cached per stored session count; the first record for a date and share is never rewritten
   const D = Shadow.buildData(db); if (!D) return null;

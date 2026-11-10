@@ -266,8 +266,8 @@ function feedSection() {
 }
 // The licensed second feed against Yahoo. Comparison only: nothing decides from it yet.
 function twoFeedsSection() {
-  const f = S.ff, title = `<h3>${f ? `${esc(f.firstName)} (decides prices) against ${esc(f.secondName)}` : 'Second price feed against the main one'} ${help('second_feed')}</h3>`, btn = `<div class="row"><button class="b alt" data-sh="feeds">${f ? 'Refresh the comparison' : 'Compare the feeds'}</button></div>`;
-  if (!f) return title + btn;
+  const f = S.ff, title = `<h3>${f ? `${esc(f.firstName)} (decides prices) against ${esc(f.secondName)}` : 'Second price feed against the main one'} ${help('second_feed')}</h3>`, btn = adv() ? '<div class="row"><button class="b alt" data-sh="feeds">Recalculate now</button></div>' : '';
+  if (!f) return title + '<p class="sub">Loading the latest result.</p>' + btn;
   if (!f.keySet && !f.covered && f.secondName === 'EODHD') return title + '<p class="sub">The server has no EODHD key set, so there is nothing to compare yet. Set EODHD_API_KEY on the server, then fetch the latest prices.</p>' + btn;
   const line = `${f.covered} of ${f.shares} shares in the second feed; ${f.days} shared days compared. Average gap in the close ${f.meanClosePct == null ? '-' : f.meanClosePct.toFixed(3)} percent, typical day ${f.medianClosePct == null ? '-' : f.medianClosePct.toFixed(3)} ${f.meanAdjustedClosePct == null ? '' : `(adjusted for dividends: ${f.meanAdjustedClosePct.toFixed(3)})`}. ${f.bigGaps} close${f.bigGaps === 1 ? '' : 's'} more than ${f.disagreePct} percent apart. Opens: average gap ${f.meanOpenPct == null ? '-' : f.meanOpenPct.toFixed(3)}, ${f.bigOpenGaps} over the limit. Highs ${f.meanHighPct == null ? '-' : f.meanHighPct.toFixed(3)}, lows ${f.meanLowPct == null ? '-' : f.meanLowPct.toFixed(3)}. Days missing at ${f.secondName}: ${f.missingAtSecond}; at ${f.firstName}: ${f.missingAtFirst}.`;
   const worst = f.worst?.length ? `<p class="sub">Largest gaps: ${esc(f.worst.slice(0, 6).map(w => `${w.symbol} ${w.date} ${pc(w.diffPct)}`).join('; '))}.</p>` : '';
@@ -287,7 +287,7 @@ function realPage(sh, part = 'paper') {
   const provenance = `<h3>Where the prices came from</h3>${table(['Symbol', 'Latest session', 'Fetched', 'Fingerprint'], sh.provenance.map(p => tr([esc(p.symbol), esc(p.asof), esc(p.fetched.slice(0, 16).replace('T', ' ')), `<code>${p.sha}</code>`])))}
       <p class="sub">Prices: ${esc(sh.source)}. Accounts: ${esc(sh.accounts.source)}, fetched ${esc((sh.accounts.fetched || 'never').slice(0, 10))}. ${sh.sessions} sessions from ${sh.firstDate}. Assumed spread 4 basis points, not measured. Fixed history: if a stored price is later revised, the run stops instead of changing past decisions.</p>`;
   if (part === 'research') return head('Research', 'Does the scoring predict anything, where the data came from, and the reset.') +
-    `<p class="notice">${esc(MOOD[sh.regime] || '')} ${accountsNote(sh.accounts)}<br>Learned forecast ${help('model_predictive')}: ${esc(fcStatus(sh.model))}</p>` + signalSection(a) + councilSection(a) + leftOutSection(a, sh) + longSection(a) + twoFeedsSection() + feedSection() +
+    `<p class="notice">${esc(MOOD[sh.regime] || '')} ${accountsNote(sh.accounts)}<br>Learned forecast ${help('model_predictive')}: ${esc(fcStatus(sh.model))}</p>` + researchSummary(sh) + `<details${a ? ' open' : ''}><summary><b>The detail behind these</b></summary>` + signalSection(a) + councilSection(a) + leftOutSection(a, sh) + longSection(a) + twoFeedsSection() + feedSection() + '</details>' +
     (a ? `${provenance}<h3>Readiness checks</h3>${table(['Check', 'Result'], sh.checks.map(c => tr([esc(c.name), c.pass ? 'Pass' : '<b class="err">FAIL</b>'])))}<h3>Start again</h3>${resetRow()}`
       : '<p class="sub">Choose Advanced to see the data sources, the readiness checks and the reset.</p>');
   return head('Paper run', `Latest finished session ${sh.asOf}. Real prices, pretend money, no orders. ${help('real_prices')}`) + upd('Fetch the latest prices') +
@@ -333,6 +333,16 @@ function longSection(a) {
   const br = a && r.breakCount ? `<p class="sub">${r.breakCount} one day moves over 25 percent in the old history, which may be real or may be corporate actions the provider did not adjust for. Largest: ${esc(r.breaks.slice(0, 8).map(b => `${b.symbol} ${b.date} ${pc(b.move * 100, 0)}`).join('; '))}.</p>` : '';
   return title + head + models + back + surv + yrs + ex + br + `<ul class="sub">${r.caveats.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` + status + fail + btn;
 }
+// Five plain English lines that update by themselves; the tables are underneath for anyone who wants them.
+function researchSummary(sh) {
+  const c = S.sc, f = S.ff, cf = S.cf, j = S.lh, r = j?.result, running = j && (j.state === 'fetching' || j.state === 'analysing'), row = (name, text, bad = false) => `<p class="${bad ? 'err' : ''}" style="margin:.5em 0"><b>${name}</b><br>${text}</p>`;
+  const scores = c ? row('Do the scores predict anything?', `${esc(VERDICT[c.verdict])} <span class="sub">Checked ${c.decisionDays} past days to ${esc(c.to)}.</span>`) : row('Do the scores predict anything?', 'Loading...');
+  const longer = running ? row('Over fifteen years', 'Running now. It takes a few minutes.') : r ? row('Over fifteen years', `${esc(EV[r.verdict] ?? r.verdict)} that the overall score ranks shares better than chance, across ${r.sessions} sessions (${esc(r.from)} to ${esc(r.to)}). <span class="sub">Last run ${esc(r.at.slice(0, 10))}. It repeats by itself about once a month.</span>`) : row('Over fifteen years', 'Not run yet. It runs by itself about once a month, in the early hours.');
+  const sv = r?.survivorship, surv = sv ? row('How much survivors flatter the results', `The shares checked grew ${sv.basketPct.toFixed(1)} percent a year, against ${sv.benchPct.toFixed(1)} for a fund that carries the failures too: about ${sv.gapPct.toFixed(1)} points a year of flattery.`) : row('How much survivors flatter the results', 'Shown after the next fifteen year run.');
+  const feeds = f ? row('Do the two price sources agree?', `${f.covered} of ${f.shares} shares compared over ${f.days} shared days, average gap ${f.meanClosePct == null ? 'not known' : f.meanClosePct.toFixed(3) + ' percent'}.${f.bigGaps || f.bigOpenGaps ? ' Some days differ by more than the limit.' : ''}`, !!(f.bigGaps || f.bigOpenGaps)) : row('Do the two price sources agree?', 'Loading...');
+  const judged = cf?.models?.filter(m => m.enough) ?? [], fwd = cf ? row('The model council, tested on new days', judged.length ? esc(judged.map(m => `${MODEL_NAME[m.key]}: ${(EV[m.status] ?? m.status).toLowerCase()}`).join('; ')) + '.' : `${cf.matured} of ${cf.needDays} days have passed so far. No model is judged until then, so nothing can be bought on its say so.`) : row('The model council, tested on new days', 'Loading...');
+  return '<h3>At a glance</h3><div class="card">' + scores + longer + surv + feeds + fwd + '<p class="sub" style="margin-bottom:0">These update by themselves. Nothing here places an order.</p></div>';
+}
 // Poll while it runs; otherwise refresh now and then.
 function maybeLoadLh() {
   const busy = S.lh && (S.lh.state === 'fetching' || S.lh.state === 'analysing');
@@ -341,8 +351,8 @@ function maybeLoadLh() {
   api('GET', '/api/v1/research/long').then(j => { S.lh = j; S.lhErr = false; }, () => { S.lhErr = true; }).finally(() => { S.lhBusy = false; S.lhAt = Date.now(); if (S.lh && (S.lh.state === 'fetching' || S.lh.state === 'analysing')) setTimeout(render, 4500); render(); });
 }
 function councilSection(a) {
-  const c = S.co, title = `<h3>Model council, research only ${help('council')}</h3>`, btn = `<div class="row"><button class="b alt" data-sh="council">${c ? 'Refresh the council' : 'Ask the council'}</button></div>`;
-  if (!c) return title + '<p class="sub">Each model gives its own view of every share. A model counts only if it has predicted better than chance on past days. This cannot place an order.</p>' + btn;
+  const c = S.co, title = `<h3>Model council, research only ${help('council')}</h3>`, btn = adv() ? '<div class="row"><button class="b alt" data-sh="council">Recalculate now</button></div>' : '';
+  if (!c) return title + '<p class="sub">Loading the latest result. Each model gives its own view of every share. A model counts only if it has predicted better than chance on past days. This cannot place an order.</p>' + btn;
   const ev = c.evidence.map(e => tr([MODEL_NAME[e.key], esc(EV[e.status]), num(e.enough ? e.ic.toFixed(3) : '-'), num(e.enough ? e.t.toFixed(1) : '-'), num(((c.weights[e.key] ?? 0) * 100).toFixed(0) + '%')]));
   const list = a ? c.rows : c.rows.slice(0, 8);
   return title + `<p class="notice"><b>${esc(c.weightReason ? 'No model has earned a vote yet (' + WHY[c.weightReason] + '), so every share is: do not trade.' : 'Models with evidence now have a capped vote.')}</b> As of ${esc(c.asOf)}. Research only, never an order.</p>` +
@@ -362,8 +372,8 @@ function forwardBlock(f) {
 const VERDICT = { supports: 'The scores did predict better results than chance in this history.', weak: 'A weak hint that higher scores did better. Not strong enough to rely on.',
   none: 'No evidence in this history that higher scores were followed by better results.', not_enough_data: 'Not enough stored days to say anything yet.' };
 function signalSection(a) {
-  const c = S.sc, title = `<h3>Do the scores predict anything? ${help('signal_check')}</h3>`, btn = `<div class="row"><button class="b alt" data-sh="check">${c ? 'Run the check again' : 'Run the check'}</button></div>`;
-  if (!c) return title + '<p class="sub">Replays the engine over the stored real prices, without trading, and asks whether higher scores were followed by better results.</p>' + btn;
+  const c = S.sc, title = `<h3>Do the scores predict anything? ${help('signal_check')}</h3>`, btn = adv() ? '<div class="row"><button class="b alt" data-sh="check">Recalculate now</button></div>' : '';
+  if (!c) return title + '<p class="sub">Loading the latest result. This replays the engine over the stored real prices, without trading, and asks whether higher scores were followed by better results.</p>' + btn;
   const f = (v, d = 2) => v == null ? '-' : (v >= 0 ? '+' : '') + (v * 100).toFixed(d) + '%', H = [5, 10, 20].map(h => c.horizons[h]);
   return title + `<p class="notice"><b>${esc(VERDICT[c.verdict])}</b> Checked ${c.decisionDays} past days (${esc(c.from)} to ${esc(c.to)}). Each share was bought at the next day's opening price and sold the stated number of sessions later. Buying and selling costs about ${c.costPct.toFixed(2)}% on top.</p>` +
     table(['Held for', '#Top scored third', '#All shares', '#Bottom scored third', '#Top minus bottom', ...(a ? ['#Rank correlation', '#Strength', '#Top third after costs', '#Days top beat bottom'] : [])],
@@ -524,11 +534,18 @@ function render() {
   $('#main').innerHTML = body;
   document.title = `${AREAS.find(a => a[0] === w.area)[1]}${w.sec ? ' · ' + LAB.find(s => s[0] === w.sec)[1] : ''} | Stock Explorer AI`;
   if (w.area === 'today' || w.area === 'live' || w.sec === 'checklist') maybeLoadGo();
-  if (w.sec === 'research') { maybeLoadFc(); maybeLoadLh(); }
+  if (w.sec === 'research') { maybeLoadFc(); maybeLoadLh(); maybeLoadResearch(); }
   if (w.sec === 'practice') maybeLoadCt();
   if (S.focus) { document.querySelector(S.focus)?.focus(); S.focus = null; }
 }
 // Practice fills against the feed: cheap, so refreshed whenever Research is opened and at least ten seconds old.
+// The research results load by themselves when the page opens and every ten minutes after; the server has them ready.
+function maybeLoadResearch() {
+  if (!S.sh?.exists || S.rsBusy || (S.rsAt && Date.now() - S.rsAt < 6e5)) return;
+  S.rsBusy = true;
+  Promise.allSettled([api('GET', '/api/v1/shadow/signal-check').then(v => { S.sc = v; }), api('GET', '/api/v1/shadow/council').then(v => { S.co = v; }), api('GET', '/api/v1/shadow/council/forward').then(v => { S.cf = v; }), api('GET', '/api/v1/shadow/feeds').then(v => { S.ff = v; })])
+    .finally(() => { S.rsBusy = false; S.rsAt = Date.now(); render(); });
+}
 function maybeLoadFc() {
   if (S.fcBusy || (S.fcAt && Date.now() - S.fcAt < 10000)) return;
   S.fcBusy = true; api('GET', '/api/v1/feedcheck').then(f => { S.fc = f; }, () => {}).finally(() => { S.fcBusy = false; S.fcAt = Date.now(); render(); });
@@ -601,7 +618,7 @@ document.addEventListener('click', e => {
       if (r.status === 401 && S.auth?.required) { location.href = '/login.html'; return; }
       const j = await r.json();
       if (j.view) S.sh = j.view;
-      if (j.steps || what === 'reset') S.sc = S.co = S.cf = S.ff = null; // new sessions make the last check stale
+      if (j.steps || what === 'reset') S.sc = S.co = S.cf = S.ff = null; S.rsAt = 0; // new sessions make the last check stale
       S.shMsg = what === 'reset' ? (r.ok ? 'Stored prices deleted.' : `Refused: ${j.detail || j.title}`)
         : j.ok ? (j.note || (j.steps ? `Added ${j.steps} new session${j.steps > 1 ? 's' : ''}.` : 'Already up to date.'))
         : `Refused, nothing was saved: ${(j.issues || [j.detail || j.title]).join('; ')}`;

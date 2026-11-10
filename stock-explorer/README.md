@@ -254,3 +254,7 @@ The server refuses to start on a non-local address without `SITE_PASSWORD`. Only
 ## Dividends (version 2026.11.10.3)
 
 US shares now pay dividends in the paper run: on the ex date, whoever held the share at the close of the day before is paid the split adjusted amount per share, after 15 percent US withholding tax, in the cash ledger as `DIVIDEND`. The held-equally comparison collects the same dividends, so the two stay comparable. Only sessions processed after this version went live are affected (earlier days are never re-run), and London shares are left out because their dividend unit is not checked. The long history research fetches dividends the same way for its backtest; the survivorship comparison stays price only on both sides.
+
+## Automatic research (version 2026.11.10.4)
+
+The Research page loads its results by itself: the signal check, the council (and its forward test), and the two feed comparison are worked out on the server after each fetch and shortly after a start, and the page asks for them when it opens and every ten minutes. The long history check runs by itself about once a month (03:00 to 05:59 UTC, once real prices exist), and its survivorship line comes with it. The page opens with five plain English lines ("At a glance"); the tables sit under "The detail behind these" and the Recalculate buttons only show in Advanced.
