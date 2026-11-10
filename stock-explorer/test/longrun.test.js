@@ -33,6 +33,7 @@ test('long history: fetched into its own table, a failed or late share is left o
   assert.ok(r.byYear.length >= 3 && r.byYear.every(y => /^\d{4}$/.test(y.year)));
   assert.ok(r.backtest.compare.days > 300 && r.backtest.trades >= 0 && r.backtest.model);
   assert.ok(r.breakCount >= 1 && r.breaks[0].symbol === 'MSFT' && r.breaks[0].move > .3, 'the injected 40 percent day is listed as a possible data break');
+  assert.ok(r.survivorship && Math.abs(r.survivorship.basketPct - r.survivorship.benchPct - r.survivorship.gapPct) < 1e-9 && r.survivorship.years > 3, 'a fund in the same table gives the survivorship comparison');
   L.save(db, r); assert.equal(L.load(db).shares, r.shares);
   const short = L.computeLong(db, { now: NOW, years: 30, universe: U });
   assert.equal(short.ok, true, short.reason); assert.equal(short.shortened, true); assert.equal(short.requestedYears, 30); assert.ok(short.from > '2022', 'asking for more years than were fetched uses the longest window most shares reach, and says so');
@@ -41,4 +42,13 @@ test('long history: fetched into its own table, a failed or late share is left o
 
 test('without a key nothing is fetched', async () => {
   const db = new DatabaseSync(':memory:'); assert.deepEqual(await L.fetchLong(db, { key: '', universe: U }), { ok: false, issues: ['NO_EODHD_KEY'] });
+});
+
+test('survivorship compares the basket with an equal weight fund in the same currency, and says nothing when the fund started late', () => {
+  const dates = weekdays('2020-01-01', '2024-12-31'), n = dates.length, years = n / 252;
+  const D = { dates, total: n, fx: dates.map(() => 0.8), index: dates.map((_, i) => Math.pow(2, i / (n - 1))) }; // the basket doubles
+  const fund = dates.map((date, i) => ({ date, c: 100 * Math.pow(1.5, i / (n - 1)) })); // the fund grows by half over the same days
+  const s = L.survivorship(D, fund);
+  assert.ok(Math.abs(s.basketPct - (Math.pow(2, 1 / years) - 1) * 100) < 1e-6 && Math.abs(s.benchPct - (Math.pow(1.5, 1 / years) - 1) * 100) < 1e-6 && s.gapPct > 0);
+  assert.equal(L.survivorship(D, fund.slice(100)), null); assert.equal(L.survivorship(D, []), null);
 });

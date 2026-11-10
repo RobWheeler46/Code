@@ -10,6 +10,7 @@ import { MODEL_KEYS, modelEvidence, COUNCIL } from './council.js';
 export const YEARS = 15, BREAK = 0.25; // a close to close move beyond this in the old history is listed as a possible data break
 // Known: EODHD's older prices for these are not adjusted for a share consolidation (Aviva) or a rights issue (National Grid), so they carry a false jump.
 export const EXCLUDE = { 'AV.L': 'a share consolidation is not adjusted at EODHD', 'NG.L': 'a rights issue is not adjusted at EODHD' };
+export const BENCH = 'RSP'; // an equal weight fund of the whole S&P 500, which drops failed companies and adds new ones as they happen: the yardstick for how much today's survivors flatter the history
 const SOFT = /^(OHLC|GAP|JUMP)@/; // bad ticks and gaps in old history are tolerated and reported; anything else refuses the share
 
 export function init(db) {
@@ -24,7 +25,7 @@ export function load(db) { init(db); const r = db.prepare('select at, json from 
 export async function fetchLong(db, { key = process.env.EODHD_API_KEY, fetchImpl, now = Date.now(), years = YEARS, progress = () => {}, universe = S.activeUniverse(db) } = {}) {
   init(db);
   if (!key) return { ok: false, issues: ['NO_EODHD_KEY'] };
-  const syms = [...universe.map(u => u[0]).filter(s => !EXCLUDE[s]), S.FX], put = db.prepare('insert into research_bars values(?,?,?,?,?,?,?)');
+  const syms = [...universe.map(u => u[0]).filter(s => !EXCLUDE[s]), S.FX, BENCH], put = db.prepare('insert into research_bars values(?,?,?,?,?,?,?)');
   const bad = db.prepare('insert or replace into research_issue values(?,?)'), good = db.prepare('delete from research_issue where symbol=?');
   let next = 0, done = 0; const failed = [];
   progress(0, syms.length); // so the screen can say how many there will be before the first one finishes
@@ -63,6 +64,16 @@ export function buildLong(db, { years = YEARS, now = Date.now(), universe: all =
 
 const yearOf = date => date.slice(0, 4);
 
+// Pure. How much faster did the shares in this check grow than a fund that holds the whole index equally and so carries the failures too? bars: [{date, c}] of that fund in dollars.
+export function survivorship(D, bars) {
+  if (!bars?.length || !D?.fx?.length) return null;
+  const by = new Map(bars.map(b => [b.date, b.c])); let last = null;
+  const px = D.dates.map((d, i) => { if (by.has(d)) last = by.get(d); return last == null ? null : last * D.fx[i]; });
+  if (px[0] == null) return null; // the fund started after the history did: nothing fair to compare
+  const years = D.total / 252, pa = x => (Math.pow(x, 1 / years) - 1) * 100, basketPct = pa(D.index.at(-1) / D.index[0]), benchPct = pa(px.at(-1) / px[0]);
+  return { years, basketPct, benchPct, gapPct: basketPct - benchPct };
+}
+
 // The whole report from engine data: the existing signal check, each model's evidence, a year by year view, a full paper run over the same years, and possible data breaks.
 export function longReport(D, meta = {}) {
   const days = scoreHistory(D), sc = signalCheck(D, { days }), H = COUNCIL.horizon;
@@ -83,7 +94,7 @@ export function longReport(D, meta = {}) {
   breaks.sort((a, b) => Math.abs(b.move) - Math.abs(a.move));
   return { ok: true, from: D.dates[0], to: D.dates.at(-1), sessions: D.total, shares: D.insts.length, ...meta, verdict: sc.verdict, decisionDays: sc.decisionDays, horizons: sc.horizons, models: sc.models, evidence, byYear, scoreByYear,
     signals: sc.signals.slice(0, 6), backtest, breakCount: breaks.length, breaks: breaks.slice(0, 20),
-    caveats: ['The shares are today\'s large, long listed companies, so every year of this history favours survivors: companies that failed or were removed are missing. Rank correlation inside the group is less affected, but returns are flattered.',
+    caveats: ['The shares are today\'s large, long listed companies, so every year of this history favours survivors: companies that failed or were removed are missing. Rank correlation inside the group is less affected, but returns are flattered. The survivorship line above puts a rough size on that.',
       'Old prices come from one provider. Corporate actions it does not adjust for (listed under possible data breaks) add noise to the shares involved.',
       'The same models, horizons and thresholds as the live check were used, chosen before this history was fetched. A long history makes a real edge easier to see and does not create one.'] };
 }
@@ -91,5 +102,6 @@ export function longReport(D, meta = {}) {
 export function computeLong(db, opts = {}) {
   const { D, excluded, included, shortened } = buildLong(db, opts);
   if (!D) return { ok: false, reason: `Not enough history: ${included} shares reach back ${opts.years ?? YEARS} years, and at least 20 and a currency rate are needed.`, excluded };
-  return longReport(D, { excluded, included, requestedYears: opts.years ?? YEARS, shortened });
+  const fund = db.prepare('select date, c from research_bars where symbol=? order by date').all(BENCH);
+  return longReport(D, { excluded, included, requestedYears: opts.years ?? YEARS, shortened, survivorship: survivorship(D, fund) });
 }
