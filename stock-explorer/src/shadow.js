@@ -103,6 +103,7 @@ export function init(db) {
     create table if not exists shadow_meta(name text primary key, value text not null);
     create table if not exists shadow_events(symbol text primary key, fetched text not null, json text not null);
     create table if not exists shadow_moves(symbol text not null, date text not null, move real not null, seen text not null, primary key(symbol, date));
+    create table if not exists shadow_dividends(symbol text not null, date text not null, amount real not null, primary key(symbol, date));
     create table if not exists shadow_adjustments(id integer primary key autoincrement, at text not null, symbol text not null, split_date text not null, factor real not null);
     create table if not exists shadow_revisions(symbol text not null, date text not null, was real not null, now real not null, seen text not null, primary key(symbol, date));
     create table if not exists shadow_dropped(symbol text primary key, reason text not null, at text not null);
@@ -198,7 +199,7 @@ export function buildData(db, { table = 'shadow_bars', universe = activeUniverse
   const std = table === 'shadow_bars';
   // "structure" is everything that could change an already scored day: who is in, any split re-basing, and the accounts data. New bars alone do not change it.
   const structure = std ? E.short({ u: universe.map(u => u[0]), adj: db.prepare('select count(*) n from shadow_adjustments').get().n, facts: db.prepare('select group_concat(sha) s from shadow_facts').get().s ?? '' }) : null;
-  const key = std ? structure + '|' + JSON.stringify(db.prepare('select count(*) n, max(date) d from shadow_bars').get()) : null;
+  const key = std ? structure + '|' + JSON.stringify(db.prepare('select count(*) n, max(date) d from shadow_bars').get()) + '|' + db.prepare('select count(*) n from shadow_dividends').get().n : null;
   if (std && dataMemo?.db === db && dataMemo.key === key) return dataMemo.D;
   const by = {};
   for (const x of db.prepare(`select * from ${table} order by date`).all()) (by[x.symbol] ??= new Map()).set(x.date, x);
@@ -207,11 +208,12 @@ export function buildData(db, { table = 'shadow_bars', universe = activeUniverse
   const dates = [...by[FX].keys()].filter(d => syms.every(s => by[s].has(d))).sort();
   if (dates.length < minHistory) return null;
   const facts = new Map(db.prepare('select symbol, json from shadow_facts').all().map(r => [r.symbol, JSON.parse(r.json)]));
+  const divs = new Map(); try { for (const r of db.prepare(`select symbol, date, amount from ${std ? 'shadow_dividends' : 'research_dividends'}`).all()) (divs.get(r.symbol) ?? divs.set(r.symbol, {}).get(r.symbol))[r.date] = r.amount; } catch { /* no dividends stored yet */ }
   const insts = universe.map(([t, name, sector]) => {
     const uk = isUK(t);
     const bars = dates.map(d => { const b = by[t].get(d); return { o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }; });
     const fund = facts.has(t) ? buildFund(facts.get(t), dates, bars.map(b => b.c)) : []; // accounts known before each day, with that day's close in the ratios
-    return { t, name, mkt: uk ? 'UK' : 'US', sector, p0: bars[0].c, beta: 1, spread: uk ? SPREAD_BP_UK : SPREAD_BP, ccy: uk ? 'GBX' : 'USD', mic: uk ? 'XLON' : 'XNAS', bars, fund, ind: E.indicators(bars) };
+    return { t, name, mkt: uk ? 'UK' : 'US', sector, p0: bars[0].c, beta: 1, spread: uk ? SPREAD_BP_UK : SPREAD_BP, ccy: uk ? 'GBX' : 'USD', mic: uk ? 'XLON' : 'XNAS', bars, fund, ind: E.indicators(bars), divs: uk ? null : divs.get(t) ?? null }; // London dividends are left out: their unit (pence or pounds) is not checked
   });
   const fx = dates.map(d => 1 / by[FX].get(d).c); // pounds per dollar; the feed quotes dollars per pound
   const g = (x, d) => x.mkt === 'UK' ? .01 : fx[d]; // pounds per price unit: pence for London shares, dollars for US ones
@@ -242,6 +244,7 @@ export async function update(db, opts = {}) {
     if ((opts.source ?? source()) === 'eodhd') await refreshYahoo(db, activeUniverse(db).map(u => u[0]), opts);
     else if (process.env.EODHD_API_KEY || opts.eodhdKey) await Eodhd.refresh(db, activeUniverse(db).map(u => u[0]), { fetchImpl: opts.eodhdFetch, key: opts.eodhdKey, now: opts.now });
   } catch { /* ignored on purpose */ }
+  if (eod) { try { await refreshDividends(db, activeUniverse(db).map(u => u[0]).filter(s => !isUK(s)), opts); } catch { /* dividends are informational for the comparison and the cash: never block the price update */ } }
   const D = buildData(db);
   if (!D) return { ok: false, issues: ['NOT_ENOUGH_HISTORY'] };
   let s = load(db);
@@ -251,7 +254,19 @@ export async function update(db, opts = {}) {
   save(db, s);
   return { ok: true, steps, asOf: D.dates.at(-1), accounts };
 }
-export const reset = db => db.exec('delete from shadow_state; delete from shadow_bars; delete from shadow_bars_yahoo; delete from shadow_bars_eodhd; delete from shadow_eodhd_issue; delete from shadow_fetch; delete from shadow_meta; delete from shadow_adjustments; delete from shadow_moves; delete from shadow_dropped; delete from shadow_revisions;');
+export const reset = db => db.exec('delete from shadow_state; delete from shadow_bars; delete from shadow_bars_yahoo; delete from shadow_bars_eodhd; delete from shadow_eodhd_issue; delete from shadow_fetch; delete from shadow_meta; delete from shadow_adjustments; delete from shadow_moves; delete from shadow_dropped; delete from shadow_revisions; delete from shadow_dividends;');
+
+// Dividends for the US shares, three at a time; a share that fails keeps what it had. The whole list is replaced per share so a corrected amount is picked up.
+export async function refreshDividends(db, symbols, { eodhdKey, eodhdFetch, now = Date.now() } = {}) {
+  const from = new Date(now - 6 * 365 * 864e5).toISOString().slice(0, 10), del = db.prepare('delete from shadow_dividends where symbol=?'), put = db.prepare('insert or replace into shadow_dividends values(?,?,?)'); let next = 0, failed = 0;
+  await Promise.all([0, 1, 2].map(async () => { while (next < symbols.length) {
+    const sym = symbols[next++], r = await Eodhd.fetchDividends(Eodhd.parts(sym)[0], { key: eodhdKey, fetchImpl: eodhdFetch, from });
+    if (!r.ok) { failed++; continue; }
+    db.exec('begin'); try { del.run(sym); for (const x of r.divs) put.run(sym, x.date, x.amount); db.exec('commit'); } catch (e) { db.exec('rollback'); throw e; }
+    await new Promise(ok => setTimeout(ok, eodhdFetch ? 0 : 60));
+  } }));
+  return { failed };
+}
 
 // Yahoo as the cross check once EODHD decides prices. Lenient on purpose: its job is to show disagreement, not to refuse. A share it cannot give is simply missing from the comparison.
 export async function refreshYahoo(db, symbols, { fetchImpl, now = Date.now() } = {}) {
@@ -278,7 +293,7 @@ export function view(db) {
       return { symbol: p.sym, name: x.name, qty: p.qty, entry: p.entry, last: x.bars[d].c, value: v, cost: p.cost, pnl: v - p.cost, stop: p.stop, protection: s.orders.find(o => o.id === p.stopOrder)?.state === 'RESTING' ? 'PROTECTED' : 'UNPROTECTED', held: d - p.fillDay }; }),
     waiting: s.orders.filter(o => o.state === 'PENDING' && o.side === 'BUY').map(o => ({ symbol: o.symbol, qty: o.qty, limit: o.limit, stop: o.stop, decided: o.date })),
     orders: s.orders.slice(-60).reverse(), fills: s.fills.slice(-60).reverse(), closed: s.closed.slice().reverse(), journal: s.journal.slice(-300).reverse(),
-    navSeries: s.nav.map(n => [n.date, n.nav, n.bench]), compare: compare(s.nav), checks: E.checks(s), provenance: prov,
+    navSeries: s.nav.map(n => [n.date, n.nav, n.bench]), dividends: s.ledger.filter(l => l.kind === 'DIVIDEND').reduce((a, l) => a + l.pence, 0), compare: compare(s.nav), checks: E.checks(s), provenance: prov,
     accounts: { configured: !!process.env.SEC_CONTACT, source: ACCOUNTS_SOURCE, ...accountsInfo(db, D) } };
 }
 

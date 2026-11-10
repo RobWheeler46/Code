@@ -81,3 +81,14 @@ test('a refused split list is asked for again without downloading the prices twi
   splitCalls = 0; refuse = 99; const bad = await Eodhd.fetchPrimary('AAPL', { key: 'k', fetchImpl, now, rules: { minBars: 1 } });
   assert.equal(bad.ok, false); assert.equal(bad.issues[0], 'SPLITS_HTTP_429'); assert.equal(splitCalls, 3);
 });
+
+test('dividends: the split adjusted amount per share and the ex date are read, bad lists are refused, and a stored list reaches the engine data for US shares only', async () => {
+  const ok = Eodhd.parseDividends(JSON.stringify([{ date: '2026-08-01', value: 0.25, unadjustedValue: 0.5 }, { date: '2026-05-01', unadjustedValue: 0.24 }]));
+  assert.deepEqual(ok.divs, [{ date: '2026-08-01', amount: 0.25 }, { date: '2026-05-01', amount: 0.24 }]);
+  assert.equal(Eodhd.parseDividends('{}').ok, false); assert.equal(Eodhd.parseDividends(JSON.stringify([{ date: 'soon', value: 1 }])).issue, 'BAD_DIVIDEND');
+  assert.equal((await Eodhd.fetchDividends('KO', { key: 'k', fetchImpl: reply([{ date: '2026-08-01', value: 0.5 }]) })).divs.length, 1);
+  assert.equal((await Eodhd.fetchDividends('KO', { key: 'k', fetchImpl: async () => ({ ok: false, status: 500 }) })).issue, 'DIV_HTTP_500');
+  const S = await import('../src/shadow.js'), db = new DatabaseSync(':memory:'); S.init(db);
+  const r = await S.refreshDividends(db, ['KO', 'PEP'], { eodhdKey: 'k', eodhdFetch: async u => u.includes('/KO.') ? { ok: true, status: 200, text: async () => JSON.stringify([{ date: '2026-08-01', value: 0.5 }]) } : { ok: false, status: 500 } });
+  assert.equal(r.failed, 1); assert.equal(db.prepare('select count(*) n from shadow_dividends').get().n, 1, 'a share that fails keeps what it had');
+});

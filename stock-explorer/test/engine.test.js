@@ -110,3 +110,18 @@ test('a very high smallest gain stops every buy that has a validated forecast', 
     assert.ok(t.journal.some(j => j.codes[0] === 'NO_EDGE'), 'gate fired');
   }
 });
+
+test('dividends: paid on the ex date to whoever held the share the day before, after 15 percent tax, in the cash ledger, and the held-equally comparison collects them too', () => {
+  const s = E.createSim({ capital: 3000, seed: 3, scenario: null }); let guard = 0;
+  while (!Object.keys(s.positions).length && guard++ < 400) E.stepDay(s);
+  const p = Object.values(s.positions)[0]; assert.ok(p, 'a position was opened');
+  const d = s.cursor, date = E.dt(s, d), x = s.data.insts[p.i];
+  x.divs = { [date]: 1.25 }; // the share goes ex dividend on the next day
+  const benchBefore = E.stepDay(s) && s.nav.at(-1).bench; // one day with the dividend
+  const e = s.ledger.filter(l => l.kind === 'DIVIDEND'); assert.equal(e.length, 1);
+  assert.equal(e[0].pence, Math.round(p.qty * 1.25 * (1 - E.DIV_WHT) * E.gbpPer(s.data, p.i, d) * 100));
+  assert.ok(s.benchDiv > 0, 'the comparison holds units of the same share, so it collects too');
+  assert.equal(s.ledger.reduce((a, l) => a + l.pence, 0), s.cash, 'the ledger still balances');
+  const t = E.createSim({ capital: 3000, seed: 3, scenario: null }); E.advance(t, 60); const u = E.createSim({ capital: 3000, seed: 3, scenario: null }); E.advance(u, 60);
+  assert.deepEqual(t.nav, u.nav, 'with no dividends stored nothing changes');
+});

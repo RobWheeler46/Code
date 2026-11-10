@@ -239,7 +239,8 @@ function compareSection(sh) {
   return title + chart(sh.navSeries, 'benchmark_real') + table(['', '#Pretend portfolio', `#Hold all ${sh.accounts?.of ?? ''} equally`],
     [tr([`Change since ${esc(c.since)} (${c.days} session${c.days === 1 ? '' : 's'})`, num(pc(c.paperPct)), num(pc(c.benchPct))]), tr(['Difference', num(`<b>${pc(c.diffPct)}</b>`), num('')]),
      tr(['Worst fall from a high', num(pc(-c.paperWorstFallPct)), num(pc(-c.benchWorstFallPct))]), tr(['Average share of the portfolio in shares', num(c.avgInvestedPct.toFixed(0) + '%'), num('100%')])]) + early +
-    '<p class="sub">The comparison has no trading costs and ignores the pretend portfolio rules, so it is a yardstick, not a rival. The pretend portfolio holds cash when nothing qualifies, which is why it normally trails in a rising market.</p>';
+    '<p class="sub">The comparison has no trading costs and ignores the pretend portfolio rules, so it is a yardstick, not a rival. The pretend portfolio holds cash when nothing qualifies, which is why it normally trails in a rising market.</p>' +
+    `<p class="sub">Dividends from US shares count in both columns, after the 15 percent US tax a UK holder pays. The pretend portfolio has received ${gbp(sh.dividends ?? 0)} so far. London dividends are not counted yet.</p>`;
 }
 const accountsNote = a => a?.have > 0 ? `Company accounts data is on for ${a.have} of ${a.of} shares (newest filing ${a.newest}), so the quality and value ideas count. ${help('accounts_data')}`
   : `Company accounts data is off${a?.configured ? '' : ' (the server has no contact set for the filings database)'}, so scores use price trend and chart signals only. ${help('chart_only')}`;

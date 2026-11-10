@@ -15,6 +15,7 @@ const SOFT = /^(OHLC|GAP|JUMP)@/; // bad ticks and gaps in old history are toler
 
 export function init(db) {
   db.exec(`create table if not exists research_bars(symbol text not null, date text not null, o real, h real, l real, c real, v real, primary key(symbol, date));
+    create table if not exists research_dividends(symbol text not null, date text not null, amount real not null, primary key(symbol, date));
     create table if not exists research_issue(symbol text primary key, issue text not null);
     create table if not exists research_result(id integer primary key check(id = 1), at text not null, json text not null);`);
 }
@@ -36,8 +37,9 @@ export async function fetchLong(db, { key = process.env.EODHD_API_KEY, fetchImpl
       const hard = r.bars.length ? r.issues.filter(i => !SOFT.test(i)) : r.issues;
       if (hard.length) { failed.push(`${sym}: ${hard[0]}`); bad.run(sym, hard[0]); }
       else {
+        const dv = fx || sym === BENCH || S.isUK(sym) ? null : await Eodhd.fetchDividends(Eodhd.parts(sym)[0], { key, fetchImpl, from: new Date(now - (years + 1) * 365 * 864e5).toISOString().slice(0, 10) }); // US shares only; a failed list just means no dividends for that share
         db.exec('begin');
-        try { db.prepare('delete from research_bars where symbol=?').run(sym); for (const b of r.bars) put.run(sym, b.date, b.o, b.h, b.l, b.c, b.v); good.run(sym); db.exec('commit'); } catch (e) { db.exec('rollback'); throw e; }
+        try { db.prepare('delete from research_bars where symbol=?').run(sym); for (const b of r.bars) put.run(sym, b.date, b.o, b.h, b.l, b.c, b.v); good.run(sym); if (dv?.ok) { db.prepare('delete from research_dividends where symbol=?').run(sym); for (const x of dv.divs) db.prepare('insert or replace into research_dividends values(?,?,?)').run(sym, x.date, x.amount); } db.exec('commit'); } catch (e) { db.exec('rollback'); throw e; }
       }
       progress(++done, syms.length);
     }

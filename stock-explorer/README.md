@@ -250,3 +250,7 @@ Config: `railway.json` (Railpack, `/health` check), `.node-version` 24 (needs `n
 5. Generate a domain. Sign in with any username and the site password.
 
 The server refuses to start on a non-local address without `SITE_PASSWORD`. Only `/health` is open. There is still no per user auth or MFA; the shared password is a stopgap and must be replaced before any broker work.
+
+## Dividends (version 2026.11.10.3)
+
+US shares now pay dividends in the paper run: on the ex date, whoever held the share at the close of the day before is paid the split adjusted amount per share, after 15 percent US withholding tax, in the cash ledger as `DIVIDEND`. The held-equally comparison collects the same dividends, so the two stay comparable. Only sessions processed after this version went live are affected (earlier days are never re-run), and London shares are left out because their dividend unit is not checked. The long history research fetches dividends the same way for its backtest; the survivorship comparison stays price only on both sides.

@@ -61,6 +61,24 @@ export async function fetchSplits(symbol, { key = process.env.EODHD_API_KEY, fet
   } catch (e) { return { ok: false, issue: e.name === 'AbortError' ? 'SPLITS_TIMEOUT' : 'SPLITS_NETWORK' }; } finally { clearTimeout(t); }
 }
 
+// Dividends: the ex-dividend date and the amount per share, already adjusted for splits, which is the same basis as the stored prices. Cash goes to whoever held the share the day before the ex date.
+export function parseDividends(text) {
+  let j; try { j = JSON.parse(text); } catch { return { ok: false, issue: 'BAD_JSON' }; }
+  if (!Array.isArray(j)) return { ok: false, issue: 'NOT_A_LIST' };
+  const divs = [];
+  for (const x of j) { const v = Number(x.value ?? x.unadjustedValue); if (/^\d{4}-\d{2}-\d{2}$/.test(x.date) && v > 0 && Number.isFinite(v)) divs.push({ date: x.date, amount: v }); else return { ok: false, issue: 'BAD_DIVIDEND' }; }
+  return { ok: true, divs };
+}
+export async function fetchDividends(symbol, { key = process.env.EODHD_API_KEY, fetchImpl = globalThis.fetch, timeoutMs = 15000, exchange = 'US', from = '2000-01-01' } = {}) {
+  if (!key) return { ok: false, issue: 'NO_EODHD_KEY' };
+  if (!/^[A-Z0-9.-]{1,12}$/.test(symbol)) return { ok: false, issue: 'BAD_SYMBOL' };
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(`https://eodhd.com/api/div/${symbol}.${exchange}?api_token=${encodeURIComponent(key)}&fmt=json&from=${from}`, { signal: ac.signal });
+    return res.ok ? parseDividends(await res.text()) : { ok: false, issue: 'DIV_HTTP_' + res.status };
+  } catch (e) { return { ok: false, issue: e.name === 'AbortError' ? 'DIV_TIMEOUT' : 'DIV_NETWORK' }; } finally { clearTimeout(t); }
+}
+
 // A share (or the pound-dollar rate, fx) as the main price source: bars, split adjusted, put through the same checks as every source. `rules` are marketdata.validate's.
 // Any problem with the split list refuses the share: prices that might be unadjusted are never used.
 export async function fetchPrimary(symbol, { fx = false, rules = {}, ...opts } = {}) {

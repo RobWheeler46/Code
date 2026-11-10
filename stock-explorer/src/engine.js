@@ -62,6 +62,7 @@ export const UNIVERSE = [
   ['CSH', 'Cascade Retail', 'US', 'Consumer', 54, .9, 9, 1], ['BXT', 'Boxton Software', 'US', 'Technology', 310, 1.2, 6, 1],
 ].map(([t, name, mkt, sector, p0, beta, spread, fund]) => ({ t, name, mkt, sector, p0, beta, spread, fund: !!fund, ccy: mkt === 'UK' ? 'GBX' : 'USD', mic: mkt === 'UK' ? 'XLON' : 'XNAS' }));
 
+export const DIV_WHT = 0.15; // dividends from US shares reach a UK holder after 15 percent US withholding tax, with the usual tax form filed
 export const gbpPer = (D, i, d) => D.insts[i].mkt === 'UK' ? .01 : D.fx[d];
 
 export function genData(seed, sc) {
@@ -362,6 +363,9 @@ export function stepDay(s) {
   const d = s.cursor;
   const T = s.data.total ?? TOTAL;
   if (d >= T) return false;
+  const today = dt(s, d); // dividends first: whoever held the share at the close of the day before the ex date is paid, even if they sell at today's open
+  for (const p of Object.values(s.positions)) { const v = s.data.insts[p.i].divs?.[today]; if (v && p.fillDay < d) post(s, d, 'DIVIDEND', Math.round(p.qty * v * (1 - DIV_WHT) * gbpPer(s.data, p.i, d) * 100), p.sym); }
+  s.units.forEach((u, i) => { const v = s.data.insts[i].divs?.[today]; if (v) s.benchDiv = (s.benchDiv ?? 0) + u * v * (1 - DIV_WHT) * gbpPer(s.data, i, d) * 100; });
   for (const o of s.orders.filter(o => o.state === 'PENDING')) execOpen(s, d, o);
   for (const p of Object.values(s.positions)) checkStop(s, d, p);
   const pos = holdings(s, d), nav = s.cash + pos;
@@ -370,7 +374,7 @@ export function stepDay(s) {
   if (!s.halted && dd >= POLICY.drawdownHalt) { s.halted = { day: d, reason: 'DRAWDOWN_HALT' }; log(s, d, 'INCIDENT', null, ['DRAWDOWN_HALT'], `Value fell ${(dd * 100).toFixed(1)}% from its high. New buying is switched off for good. Protective stops stay active.`); }
   if ((nav - s.prevNav) / s.prevNav <= -POLICY.dailyLossHalt) { s.dailyBlock = d; log(s, d, 'INCIDENT', null, ['DAILY_LOSS_HALT'], `Value fell ${(100 * (s.prevNav - nav) / s.prevNav).toFixed(2)}% today. No new buying until tomorrow's decisions.`); }
   s.prevNav = nav;
-  const bench = Math.round(s.units.reduce((a, u, i) => a + u * s.data.insts[i].bars[d].c * gbpPer(s.data, i, d) * 100, 0));
+  const bench = Math.round(s.units.reduce((a, u, i) => a + u * s.data.insts[i].bars[d].c * gbpPer(s.data, i, d) * 100, 0) + (s.benchDiv ?? 0)); // the held-equally comparison also collects its dividends
   s.nav.push({ day: d, date: dt(s, d), cash: s.cash, pos, nav, bench, dd });
   if (s.data.live || d < TOTAL - 1) { // real data: decide on the last session too; the orders wait for the next open
     if (!s.model || d - s.model.attemptDay >= (s.model.status === 'validated' ? RETRAIN : RETRY)) s.model = trainModel(s, d);
