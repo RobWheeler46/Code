@@ -641,6 +641,7 @@ document.addEventListener('submit', e => {
 });
 addEventListener('hashchange', () => { hidePop(); render(); $('#main').focus(); });
 
+api('GET', '/api/v1/version').then(v => { $('#ver').textContent = `Version ${v.version}${v.deployment ? ` (deployment ${v.deployment})` : ''}, started ${v.startedAt.slice(0, 16).replace('T', ' ')} UTC`; }, () => {});
 (async function init() {
   render();
   S.G = (await api('GET', '/api/v1/glossary')).terms;

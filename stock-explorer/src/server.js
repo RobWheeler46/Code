@@ -28,6 +28,7 @@ import * as FeedCheck from './feedcheck.js';
 import * as ExecCheck from './execcheck.js';
 import { explain, METRIC_IDS } from './metrics.js';
 import { GLOSSARY, GLOSSARY_VERSION } from './glossary.js';
+const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, STARTED = new Date().toISOString(); // the version is bumped with each deploy, so the page header shows which one is running
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 // DATA_DIR is the Railway volume mount (for example /app/data). SITE_PASSWORD gates everything except /health.
@@ -180,7 +181,9 @@ if (AUTO) {
     if (j.sync) { last.sync = t; once(() => AUTO.cycle()).catch(warn('cycle')); }
     if (LC && t - (last.ins ?? 0) > 6 * 36e5) { last.ins = t; once(() => Instruments.verify({ db, adapter: LC.a, universe: Shadow.activeUniverse(db).filter(u => !Shadow.isUK(u[0])) })).catch(warn('instruments')); } // keeps the share check fresh, so new shares become testable without a click
     if (CERT && !CERT_ACTIVE.includes(CERT.state()) && process.env.EODHD_API_KEY) { const a = CERT.autoArm(); if (a.ok) console.log('[certtest] automatically queued', a.tickers.join(', ')); }
-    if (CERT && CERT_ACTIVE.includes(CERT.state())) once(() => CERT.step()).then(r => { if (r.finished) { console.log('[certtest]', r.ticker, r.state, r.note); ALERTS?.send({ key: 'certtest:' + Date.now(), title: `Practice fill test ${r.ticker ?? ''} ${r.state.toLowerCase()}`, message: r.note + (r.next ? ` Next: ${r.next}.` : ''), priority: r.state === 'PASSED' ? 3 : 5, tags: r.state === 'PASSED' ? 'white_check_mark' : 'warning' }); } }, warn('certtest'));
+    if (CERT && CERT_ACTIVE.includes(CERT.state())) once(() => CERT.step()).then(r => { if (r.finished) { console.log('[certtest]', r.ticker, r.state, r.note); // a failure alerts at once; passes are summed up once per batch, so a full day of tests is a handful of alerts and not sixty
+      if (r.state !== 'PASSED') ALERTS?.send({ key: 'certtest:' + Date.now(), title: `Practice fill test ${r.ticker ?? ''} ${r.state.toLowerCase()}`, message: r.note + (r.next ? ` Next: ${r.next}.` : ''), priority: 5, tags: 'warning' });
+      if (!r.next) { const q = CERT.status().queue, n = st => q.filter(x => x.status === st).length; ALERTS?.send({ key: 'certtest-batch:' + Date.now(), title: 'Practice fill tests finished', message: `${n('PASSED')} passed and certified, ${n('FAILED')} failed, ${n('SKIPPED') + n('CANCELLED')} not run. ${CERT.status().certified} shares certified automatically in all.`, priority: n('FAILED') ? 4 : 3, tags: 'white_check_mark' }); } } }, warn('certtest'));
   }, 60000).unref();
   console.log('[auto] automatic practice orders are permitted here; they are', AUTO.enabled() ? 'ON' : 'OFF');
 }
@@ -228,6 +231,7 @@ async function route(req, res, url) {
   if (p === '/api/v1/auth/me') return send(res, 200, { required: !!AUTH });
   if (AUTH && p === '/api/v1/auth/logout' && m === 'POST') { AUTH.logout(sid(req)); res.setHeader('set-cookie', cookie('', 0)); return send(res, 200, { ok: true }); }
   let g;
+  if (p === '/api/v1/version') return send(res, 200, { version: VERSION, deployment: (process.env.RAILWAY_DEPLOYMENT_ID || '').slice(0, 8) || null, startedAt: STARTED });
   if (p === '/api/v1/glossary') return send(res, 200, { version: GLOSSARY_VERSION, terms: Object.fromEntries(Object.entries(GLOSSARY).map(([k, [term, text]]) => [k, { term, text }])) });
   if (p === '/api/v1/broker' && m === 'GET') return send(res, 200, brokerView());
   // One stop for everything automatic. No code (stopping is always allowed) and not queued behind other broker passes, so it takes effect at once.
