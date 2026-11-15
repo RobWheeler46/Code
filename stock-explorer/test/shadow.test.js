@@ -21,6 +21,7 @@ function yahoo(end, { tweak } = {}) {
     const fx = sym === S.FX, bars = series(i, end, tweak?.short === sym ? 300 : 520).map(b => (fx ? { ...b, o: 1.3, h: 1.31, l: 1.29, c: 1.3 + .01 * u(99, Date.parse(b.date) / 864e5), v: 0 } : b));
     if (tweak?.jump === sym) { const b = bars.at(-1); for (const k of ['o', 'h', 'l', 'c']) b[k] *= 1.3; } // the newest day jumps 30 percent
     if (tweak?.reviseOld?.sym === sym) { const b = bars[100]; for (const k of ['o', 'h', 'l', 'c']) b[k] *= 1 + tweak.reviseOld.pct; } // an old day the feed has since corrected
+    if (tweak?.reviseRecent?.sym === sym) { const b = bars[bars.length - 3]; for (const k of ['o', 'h', 'l', 'c']) b[k] *= 1 + tweak.reviseRecent.pct; } // a recent close the feed finalised a few days later
     if (tweak?.revise === sym) { const b = bars[bars.length - 5]; for (const k of ['o', 'h', 'l', 'c']) b[k] *= 1.02; } // a whole bar corrected, so it still passes the feed checks
     const ts = bars.map(b => Date.parse(b.date + (fx ? 'T00:00:00Z' : 'T14:30:00Z')) / 1000);
     const q = k => bars.map(b => b[k]);
@@ -354,4 +355,12 @@ test('a small correction to an old day is ignored and recorded, so one corrected
   assert.equal(four.ok, true, 'one old day 4 percent out is an isolated correction (United Utilities, 26 September 2022 was 3.7 percent)');
   const big = await S.update(db, { fetchImpl: yahoo('2026-11-02', { tweak: { reviseOld: { sym: 'MSFT', pct: 0.1 } } }), now: day('2026-11-03', 1) });
   assert.equal(big.ok, false); assert.match(big.issues.join(), /MSFT: DATA_REVISED@.* \(10\.0 percent\)/);
+});
+
+test('a recent close finalised by under 1.5 percent a few days later is kept and recorded, not refused; a bigger change to a recent day still stops the run', async () => {
+  const db = rig(); await S.update(db, { fetchImpl: yahoo('2026-10-30'), now: day('2026-10-31') });
+  const small = await S.update(db, { fetchImpl: yahoo('2026-11-02', { tweak: { reviseRecent: { sym: 'MSFT', pct: 0.008 } } }), now: day('2026-11-03') });
+  assert.equal(small.ok, true, small.issues?.join()); assert.ok(S.view(db).revisions >= 1);
+  const big = await S.update(db, { fetchImpl: yahoo('2026-11-02', { tweak: { reviseRecent: { sym: 'MSFT', pct: 0.03 } } }), now: day('2026-11-03', 1) });
+  assert.equal(big.ok, false); assert.match(big.issues.join(), /MSFT: DATA_REVISED@/);
 });

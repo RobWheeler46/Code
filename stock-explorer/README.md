@@ -258,3 +258,7 @@ US shares now pay dividends in the paper run: on the ex date, whoever held the s
 ## Automatic research (version 2026.11.10.4)
 
 The Research page loads its results by itself: the signal check, the council (and its forward test), and the two feed comparison are worked out on the server after each fetch and shortly after a start, and the page asks for them when it opens and every ten minutes. The long history check runs by itself about once a month (03:00 to 05:59 UTC, once real prices exist), and its survivorship line comes with it. The page opens with five plain English lines ("At a glance"); the tables sit under "The detail behind these" and the Recalculate buttons only show in Advanced.
+
+## Recent price corrections (version 2026.11.15.1)
+
+A close from the last six sessions that the feed has since finalised by under 1.5 percent (London closes are often corrected a few days later) is kept as stored and recorded as a revision, not refused. A bigger change to a recent day still stops the run, because a split or a bad feed moves prices far more.

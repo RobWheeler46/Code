@@ -8,7 +8,7 @@ import { fetchFacts, fetchEarnings, fetchTickerList, namePattern, COMPANIES, SOU
 import { buildFund } from './fundamentals.js';
 
 export const SHADOW_MODE = 'SHADOW_FORWARD';
-export const REVISION_TOLERATED = 0.03, REVISION_ISOLATED = 0.05, REVISION_ISOLATED_DAYS = 5, REVISION_RECENT = 6; // up to 3 percent on any old days; up to 5 percent when only a handful of old days differ (a split or rights issue moves every earlier day)
+export const REVISION_TOLERATED = 0.03, REVISION_ISOLATED = 0.05, REVISION_ISOLATED_DAYS = 5, REVISION_RECENT = 6, REVISION_RECENT_TOLERATED = 0.015; // recent days: closing prices are often finalised a few days later (London especially), by a fraction of a percent; a split moves far more // up to 3 percent on any old days; up to 5 percent when only a handful of old days differ (a split or rights issue moves every earlier day)
 //  // an old day the feed now prices up to 3 percent differently is a correction, not a split: ignored and recorded
 export const MOVE_FLAG = 0.15; // a one day move bigger than this with no split to explain it is flagged for a look
 export const isUK = sym => sym.endsWith('.L'); // London shares carry a .L suffix: VOD.L
@@ -161,7 +161,8 @@ export async function refresh(db, { fetchImpl, eodhdFetch, eodhdKey, now = Date.
     const mine = new Map(old.all(sym).map(x => [x.date, x.c])), recent = r.bars.at(-REVISION_RECENT)?.date ?? '';
     const diffs = r.bars.map(b => { const c = mine.get(b.date); return c == null ? null : { sym, date: b.date, was: c, now: r4(b.c), rel: Math.abs(r4(b.c) / c - 1) }; }).filter(x => x && x.rel > .001);
     if (!diffs.length) continue;
-    if (diffs.every(x => x.date < recent && (x.rel < REVISION_TOLERATED || (diffs.length <= REVISION_ISOLATED_DAYS && x.rel < REVISION_ISOLATED)))) { revised.push(...diffs); continue; } // not a split, not recent: a data correction, and 2022 is not today
+    const lastDate = r.bars.at(-1).date;
+    if (diffs.every(x => x.date < recent ? x.rel < REVISION_TOLERATED || (diffs.length <= REVISION_ISOLATED_DAYS && x.rel < REVISION_ISOLATED) : x.date < lastDate && x.rel < REVISION_RECENT_TOLERATED)) { revised.push(...diffs); continue; } // not a split, not recent: a data correction, and 2022 is not today
     const sp = eod ? Eodhd.explainSplit(mine, r.bars, r.splits ?? []) : null;
     if (!sp) issues.push(`${sym}: DATA_REVISED@${diffs[0].date} (${(diffs[0].rel * 100).toFixed(1)} percent)`);
     else if (heldOrQueued(db, sym)) issues.push(`${sym}: SPLIT_WHILE_HELD (${sp.factor}:1 on ${sp.date}). The paper portfolio holds or is about to buy this share, and a split would change its share count. Close it first, or delete the run and start again.`);
