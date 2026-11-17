@@ -262,3 +262,7 @@ The Research page loads its results by itself: the signal check, the council (an
 ## Recent price corrections (version 2026.11.15.1)
 
 A close from the last six sessions that the feed has since finalised by under 1.5 percent (London closes are often corrected a few days later) is kept as stored and recorded as a revision, not refused. A bigger change to a recent day still stops the run, because a split or a bad feed moves prices far more.
+
+## Halt detail (version 2026.11.17.1)
+
+When the app halts on a position mismatch it now keeps what it saw (for example "ACN_US_EQ: the broker holds 1, our records say 0"), shows it on the Practice page and in the Today list, writes it to the broker audit trail and logs it as `[halt]` in the server log. Clearing the halt clears the detail. The automatic practice buys are capped at the `AUTOTRADE_MAX_ORDER_GBP` setting (250 pounds); the paper run can choose larger positions, which then stay paper only.

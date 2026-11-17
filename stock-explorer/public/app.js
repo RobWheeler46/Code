@@ -174,7 +174,7 @@ function brokerCard() {
   if (!b) return '';
   const head3 = '<h3>Practice broker (Trading 212 demo)</h3>';
   if (!b.configured) return head3 + '<p class="sub">Not connected. Set the demo key and secret on the server to turn this on.</p>';
-  const issues = [b.halt && `Trading is stopped: ${b.halt.replaceAll('_', ' ').toLowerCase()}.`, ...b.unknown.map(u => `An order for ${u.ticker} has an unknown result and must be checked.`),
+  const issues = [b.halt && `Trading is stopped: ${b.halt.replaceAll('_', ' ').toLowerCase()}.${b.haltDetail ? ' ' + b.haltDetail + '.' : ''}`, ...b.unknown.map(u => `An order for ${u.ticker} has an unknown result and must be checked.`),
     ...b.unprotected.map(u => `${u.ticker}: ${u.held} shares held, ${u.covered} covered by a stop.`)].filter(Boolean);
   return head3 + `<div class="card">${issues.length ? issues.map(i => `<p class="err">${esc(i)}</p>`).join('') : '<p><b>All clear.</b> Every share held has a stop and the broker agrees with us.</p>'}<p class="sub"><b>${(b.certified ?? []).length}</b> ${(b.certified ?? []).length === 1 ? 'share is' : 'shares are'} certified for practice trading${(b.certified ?? []).length ? `: ${esc([...b.certified].sort().join(', '))}` : ''}.</p>
     <div class="row"><button class="b alt" data-br="sync">Check broker now</button>
@@ -404,7 +404,7 @@ const allowedRows = p => [['Money invested at most', 'exposure', pc(p.grossMax *
 function todayPage() {
   if (!S.ready) return head('Today', 'Practice and pretend money only. Live is locked.') + '<p class="notice" role="status">Checking everything. This takes a moment.</p>';
   const b = S.br, u = S.au, sh = S.sh, i = S.ins, g = S.gl, issues = [];
-  if (b?.configured && b.halt) issues.push([`Trading is stopped: ${b.halt.replaceAll('_', ' ').toLowerCase()}.`, '#lab/practice']);
+  if (b?.configured && b.halt) issues.push([`Trading is stopped: ${b.halt.replaceAll('_', ' ').toLowerCase()}.${b.haltDetail ? ' ' + b.haltDetail + '.' : ''}`, '#lab/practice']);
   if (b?.unknown?.length) issues.push([`${plural(b.unknown.length, 'practice order')} with an unknown result.`, '#lab/practice']);
   for (const x of b?.unprotected ?? []) issues.push([`${x.ticker} is held without a full protective stop.`, '#lab/practice']);
   for (const x of b?.failedExits ?? []) issues.push([`${x.ticker}: the exit has not filled (${x.tries} ${x.tries === 1 ? 'try' : 'tries'}). The stop is back and the share is still held.`, '#lab/practice']);

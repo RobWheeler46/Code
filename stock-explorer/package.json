@@ -1,7 +1,7 @@
 {
   "name": "stock-explorer",
   "private": true,
-  "version": "2026.11.15.1",
+  "version": "2026.11.17.1",
   "type": "module",
   "scripts": {
     "start": "node src/server.js",

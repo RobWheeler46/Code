@@ -117,7 +117,8 @@ if (process.env.T212_DEMO_KEY && process.env.T212_DEMO_SECRET) {
   const ex = new Executor({ db, adapter: new T212Demo({ key: process.env.T212_DEMO_KEY, secret: process.env.T212_DEMO_SECRET }), capabilities: new Set((process.env.T212_CERTIFIED || '').split(',').filter(Boolean)) });
   ex.recover(); LC = new Lifecycle(ex);
 }
-const brokerView = () => !LC ? { configured: false } : { configured: true, halt: LC.ex.halted(),
+if (LC) LC.ex.onHalt = (reason, detail) => console.log('[halt]', reason, detail || '');
+const brokerView = () => !LC ? { configured: false } : { configured: true, halt: LC.ex.halted(), haltDetail: LC.ex.haltDetail(),
   unknown: LC.ex.unknown().map(u => ({ key: u.key, ticker: u.ticker, side: u.side, qty: u.qty, note: u.note })),
   unprotected: LC.unprotected().map(c => ({ ticker: c.ticker, held: c.need, covered: c.covered, stop: c.stop })),
   failedExits: LC.failedExits().map(x => ({ ticker: x.ticker, tries: x.tries })),

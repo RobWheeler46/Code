@@ -50,7 +50,13 @@ export class Executor {
   audit(key, event, detail = '') { this.db.prepare('insert into broker_audit(at,key,event,detail) values(?,?,?,?)').run(this.now(), key, event, String(detail).slice(0, 300)); }
   get = key => this.db.prepare('select * from intents where key=?').get(key);
   halted = () => this.db.prepare("select value from broker_flags where name='halt'").get()?.value || null;
-  halt(reason) { this.db.prepare("insert into broker_flags values('halt',?) on conflict(name) do update set value=excluded.value").run(reason); this.audit(null, 'HALT', reason); }
+  // The reason, and what the app saw (which share, how many each side thought), so a halt can be understood afterwards and not just reported.
+  halt(reason, detail = '') {
+    const put = this.db.prepare('insert into broker_flags values(?,?) on conflict(name) do update set value=excluded.value');
+    put.run('halt', reason); if (detail) put.run('halt_detail', String(detail).slice(0, 300)); else this.db.prepare("delete from broker_flags where name='halt_detail'").run();
+    this.audit(null, 'HALT', detail ? `${reason}: ${detail}` : reason); this.onHalt?.(reason, detail);
+  }
+  haltDetail = () => this.db.prepare("select value from broker_flags where name='halt_detail'").get()?.value || null;
   unknown = () => this.db.prepare("select * from intents where state='UNKNOWN'").all();
 
   // Crash safety: a row still SUBMITTING after a restart may or may not have reached the broker.
@@ -129,6 +135,6 @@ export class Executor {
     if (this.unknown().length) return false;
     const r = await this.reconcile();
     if (!r.ok || r.unexpected.length) return false;
-    this.db.prepare("delete from broker_flags where name='halt'").run(); this.audit(null, 'HALT_CLEARED'); return true;
+    this.db.prepare("delete from broker_flags where name in ('halt', 'halt_detail')").run(); this.audit(null, 'HALT_CLEARED'); return true;
   }
 }

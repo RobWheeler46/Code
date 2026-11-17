@@ -143,7 +143,7 @@ export class Lifecycle {
       const rec = await this.ex.reconcile();
       if (rec.ok) { this.recordFills(); this.settleExits(); return this.checkPositions(true); }
     }
-    if (diffs.length) { this.ex.halt('POSITION_MISMATCH'); return { ok: false, diffs }; }
+    if (diffs.length) { this.ex.halt('POSITION_MISMATCH', diffs.map(t => `${t}: the broker holds ${got[t] || 0}, our records say ${want[t] || 0}`).join('; ')); return { ok: false, diffs }; }
     return { ok: true };
   }
 

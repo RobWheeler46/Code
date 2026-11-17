@@ -69,8 +69,11 @@ test('when the stop fills the position is closed and nothing is flagged', async 
 
 test('a position we did not create halts trading', async () => {
   const r = rig(); r.st.pos.AAPL_US_EQ = 3; // bought by hand in the app
+  const heard = []; r.ex.onHalt = (reason, detail) => heard.push([reason, detail]);
   assert.equal((await r.lc.sync()).positionsOk, false); assert.equal(r.ex.halted(), 'POSITION_MISMATCH');
+  assert.equal(r.ex.haltDetail(), 'AAPL_US_EQ: the broker holds 3, our records say 0', 'the halt says which share and what each side thinks'); assert.equal(heard.length, 1);
   assert.equal(await r.lc.clearHalt(), false);
+  r.st.pos.AAPL_US_EQ = 0; assert.equal(await r.lc.clearHalt(), true); assert.equal(r.ex.haltDetail(), null, 'clearing the halt clears the detail');
 });
 
 const held = async (r, q = 10) => { await r.lc.enter(entry({ quantity: q })); r.st.fill(1000); await r.lc.sync(); }; // filled and protected
