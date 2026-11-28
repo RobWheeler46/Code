@@ -266,3 +266,7 @@ A close from the last six sessions that the feed has since finalised by under 1.
 ## Halt detail (version 2026.11.17.1)
 
 When the app halts on a position mismatch it now keeps what it saw (for example "ACN_US_EQ: the broker holds 1, our records say 0"), shows it on the Practice page and in the Today list, writes it to the broker audit trail and logs it as `[halt]` in the server log. Clearing the halt clears the detail. The automatic practice buys are capped at the `AUTOTRADE_MAX_ORDER_GBP` setting (250 pounds); the paper run can choose larger positions, which then stay paper only.
+
+## Restated closes (version 2026.11.28.1)
+
+A revision to stored history is now judged by how many days it touches, not only how big it is. Days that differ by more than the everyday amount (3 percent for older days, 1.5 percent for the last six sessions) are counted; five or fewer, each under 5 percent, are corrections: the stored price is kept and the revision is recorded. London closes are restated like this every few weeks. A split or rights issue moves every earlier day, so it still stops the run (or is re-based when a listed split explains it).
