@@ -270,3 +270,7 @@ When the app halts on a position mismatch it now keeps what it saw (for example 
 ## Restated closes (version 2026.11.28.1)
 
 A revision to stored history is now judged by how many days it touches, not only how big it is. Days that differ by more than the everyday amount (3 percent for older days, 1.5 percent for the last six sessions) are counted; five or fewer, each under 5 percent, are corrections: the stored price is kept and the revision is recorded. London closes are restated like this every few weeks. A split or rights issue moves every earlier day, so it still stops the run (or is re-based when a listed split explains it).
+
+## Fills at the open and yesterday's close (version 2026.12.03.1)
+
+On 2 December the practice account showed 8 Chipotle shares a minute after the US open while the buy order still said waiting, and the position check halted. A difference that our own live limit orders explain (a buy that has just filled, a sell that has just gone through) now gets 15 minutes to settle; anything else, or anything still there after that, halts as before. The price fetch now treats a restatement of the newest stored close like any other recent day, and a refusal names the worst day and how many days differ.

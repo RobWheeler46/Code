@@ -169,3 +169,15 @@ test('a sell that fills within a second of being placed is not a position mismat
   assert.equal(r.ex.halted(), null, 'no false halt'); assert.equal(r.lc.exitState('e1'), 'DONE'); assert.equal(r.st.pos.VOD_EQ, 0); assert.deepEqual(r.lc.unprotectedOrHeld(), []);
   const genuine = rig(); await held(genuine); genuine.st.pos.VOD_EQ = 3; await genuine.lc.sync(); assert.equal(genuine.ex.halted(), 'POSITION_MISMATCH', 'a real difference still halts');
 });
+
+test('a buy that shows in the positions before its fill reaches the order list is given a short grace period, not an instant halt; past it, or unexplained, it still halts', async () => {
+  const r = rig(); const { GRACE_MS } = await import('../src/lifecycle.js');
+  assert.equal((await r.lc.enter(entry())).state, 'ACCEPTED');
+  r.st.pos.VOD_EQ = 10; // the broker already shows the 10 shares, but the order still says waiting (seen at the US open, 2 December)
+  assert.equal((await r.lc.checkPositions()).ok, true); assert.equal(r.ex.halted(), null, 'our own live buy explains it');
+  r.tick(GRACE_MS + 1); assert.equal((await r.lc.checkPositions()).ok, false); assert.equal(r.ex.halted(), 'POSITION_MISMATCH', 'still unexplained after the grace period');
+  const u = rig(); u.st.pos.VOD_EQ = 3; // no order of ours explains it: halt at once
+  assert.equal((await u.lc.checkPositions()).ok, false); assert.equal(u.ex.halted(), 'POSITION_MISMATCH');
+  const v = rig(); assert.equal((await v.lc.enter(entry())).state, 'ACCEPTED'); v.st.pos.VOD_EQ = 25; // more than the order could explain
+  assert.equal((await v.lc.checkPositions()).ok, false);
+});

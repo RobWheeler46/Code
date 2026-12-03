@@ -2,6 +2,7 @@
 // Rules: every entry carries a stop price saved before the order goes out; once any shares fill, a stop for exactly the
 // filled, unsold quantity must exist. Anything else halts new entries. Stops are the one order allowed while halted.
 const num = x => +x || 0, EPS = 1e-9;
+export const GRACE_MS = 15 * 60e3; // a fill at the US open can show in the positions a minute before it shows on the order (seen 2 December, Chipotle): a difference our own live limit order explains gets this long to settle
 export const EXIT_TRIES = 2, RETRY_DISCOUNT = 0.97; // a second try asks 3 percent lower; after that the owner is told
 const CLOSED = ['CANCELLED', 'REJECTED', 'REPLACED'], EXIT_MS = 180000; // an exit slower than this is abandoned and the stop restored
 
@@ -143,8 +144,14 @@ export class Lifecycle {
       const rec = await this.ex.reconcile();
       if (rec.ok) { this.recordFills(); this.settleExits(); return this.checkPositions(true); }
     }
-    if (diffs.length) { this.ex.halt('POSITION_MISMATCH', diffs.map(t => `${t}: the broker holds ${got[t] || 0}, our records say ${want[t] || 0}`).join('; ')); return { ok: false, diffs }; }
-    return { ok: true };
+    if (diffs.length) { // explained by our own live limit orders (a buy that has just filled, a sell that has just gone through)? Then wait a little; anything else halts at once
+      const live = {};
+      for (const u of this.db.prepare("select i.ticker, i.side, i.qty, coalesce(f.filled, '0') filled from intents i left join lc_fill f on f.key = i.key where i.type = 'LIMIT' and i.state in ('ACCEPTED', 'SUBMITTING', 'UNKNOWN')").all()) { const o = live[u.ticker] ??= { buy: 0, sell: 0 }; o[u.side === 'BUY' ? 'buy' : 'sell'] += Math.max(0, num(u.qty) - Math.abs(num(u.filled))); }
+      const explained = t => { const d = (got[t] || 0) - (want[t] || 0); return d > 0 ? d <= (live[t]?.buy ?? 0) + EPS : -d <= (live[t]?.sell ?? 0) + EPS; };
+      if (diffs.every(explained)) { this.graceSince ??= this.ex.now(); if (this.ex.now() - this.graceSince < GRACE_MS) return { ok: true, settling: diffs }; }
+    }
+    if (diffs.length) { this.graceSince = null; this.ex.halt('POSITION_MISMATCH', diffs.map(t => `${t}: the broker holds ${got[t] || 0}, our records say ${want[t] || 0}`).join('; ')); return { ok: false, diffs }; }
+    this.graceSince = null; return { ok: true };
   }
 
   // Owner action. Resume only with every position covered, positions matching and the broker reconciled.

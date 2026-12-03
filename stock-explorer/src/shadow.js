@@ -164,9 +164,10 @@ export async function refresh(db, { fetchImpl, eodhdFetch, eodhdKey, now = Date.
     const lastDate = r.bars.at(-1).date;
     // A correction touches a few days; a split or rights issue moves every earlier day. So the days that differ by more than the everyday amount are counted: five or fewer, each under 5 percent, is a set of corrections (London closes are restated like this every few weeks).
     const base = x => x.date < recent ? REVISION_TOLERATED : REVISION_RECENT_TOLERATED, few = diffs.filter(x => x.rel >= base(x)).length <= REVISION_ISOLATED_DAYS;
-    if (diffs.every(x => x.date < lastDate && (x.rel < base(x) || (few && x.rel < REVISION_ISOLATED)))) { revised.push(...diffs); continue; } // not a split, not recent: a data correction, and 2022 is not today
+    if (diffs.every(x => x.rel < base(x) || (few && x.rel < REVISION_ISOLATED))) { revised.push(...diffs); continue; } // yesterday's close restated is the most common case of all, so the newest stored day is treated like any recent day // not a split, not recent: a data correction, and 2022 is not today
     const sp = eod ? Eodhd.explainSplit(mine, r.bars, r.splits ?? []) : null;
-    if (!sp) issues.push(`${sym}: DATA_REVISED@${diffs[0].date} (${(diffs[0].rel * 100).toFixed(1)} percent)`);
+    const worst = diffs.reduce((w, x) => x.rel > w.rel ? x : w);
+    if (!sp) issues.push(`${sym}: DATA_REVISED@${worst.date} (${(worst.rel * 100).toFixed(1)} percent, ${diffs.length} day${diffs.length === 1 ? '' : 's'} differ)`); // the worst day and how many, so the reason can be read from the alert
     else if (heldOrQueued(db, sym)) issues.push(`${sym}: SPLIT_WHILE_HELD (${sp.factor}:1 on ${sp.date}). The paper portfolio holds or is about to buy this share, and a split would change its share count. Close it first, or delete the run and start again.`);
     else rebase.set(sym, sp);
   }
