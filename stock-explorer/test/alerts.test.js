@@ -49,6 +49,8 @@ test('what the system state turns into: halts, unknown orders, missing stops, a 
   assert.match(by('Daily price fetch failed').body, /KO: HTTP_404/); assert.equal(by('Practice order filled').body, 'bought 1 AAPL');
   const again = await watch(r.a, { halt: 'POSITION_MISMATCH', unknown: [], unprotected: [] }); assert.deepEqual(again.map(x => x.reason), ['COOLDOWN']); // a standing problem is not repeated every minute
   assert.deepEqual(await watch(r.a, { halt: null, unknown: [], unprotected: [], autoLog: [] }), []); // quiet system, no alerts
+  await watch(r.a, { replaced: { day: '2026-12-04', detail: '2026-12-03; IAG.L: history replaced, worst 2025-04-08 (5.6 percent, 9 days differ)' } });
+  assert.match(by('Price history replaced').body, /revised history for: IAG\.L: history replaced/);
 });
 
 test('messages carry nothing sensitive: only reasons, share symbols and counts', async () => {

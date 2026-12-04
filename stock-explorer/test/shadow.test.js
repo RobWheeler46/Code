@@ -22,6 +22,7 @@ function yahoo(end, { tweak } = {}) {
     if (tweak?.jump === sym) { const b = bars.at(-1); for (const k of ['o', 'h', 'l', 'c']) b[k] *= 1.3; } // the newest day jumps 30 percent
     if (tweak?.reviseOld?.sym === sym) { const b = bars[100]; for (const k of ['o', 'h', 'l', 'c']) b[k] *= 1 + tweak.reviseOld.pct; } // an old day the feed has since corrected
     if (tweak?.reviseRecent?.sym === sym) { const b = bars[bars.length - 3]; for (const k of ['o', 'h', 'l', 'c']) b[k] *= 1 + tweak.reviseRecent.pct; } // a recent close the feed finalised a few days later
+    if (tweak?.reviseMany?.includes(sym)) { const b = bars[bars.length - 5]; for (const k of ['o', 'h', 'l', 'c']) b[k] *= 1.08; }
     if (tweak?.revise === sym) { const b = bars[bars.length - 5]; for (const k of ['o', 'h', 'l', 'c']) b[k] *= 1.08; } // a whole bar corrected, so it still passes the feed checks
     const ts = bars.map(b => Date.parse(b.date + (fx ? 'T00:00:00Z' : 'T14:30:00Z')) / 1000);
     const q = k => bars.map(b => b[k]);
@@ -74,15 +75,19 @@ test('any failed check on any share refuses the whole update and stores nothing'
   assert.equal(db.prepare('select count(*) n from shadow_bars').get().n, 0); assert.equal(S.view(db).exists, false);
 });
 
-test('a revision of stored history stops the run and leaves the paper portfolio untouched', async () => {
+test('one share with rewritten history takes the provider version and the fetch goes on; more than a few at once still refuses and stores nothing', async () => {
   const db = rig();
   await S.update(db, { fetchImpl: yahoo('2026-10-30'), now: day('2026-10-31') });
-  const before = JSON.stringify(S.load(db));
-  const r = await S.update(db, { fetchImpl: yahoo('2026-11-02', { tweak: { revise: 'MSFT' } }), now: day('2026-11-03') });
-  assert.equal(r.ok, false); assert.match(r.issues.join(), /MSFT: DATA_REVISED@/);
-  assert.equal(JSON.stringify(S.load(db)), before);
-  assert.equal(db.prepare("select count(*) n from shadow_bars where date='2026-11-02'").get().n, 0);
-  S.reset(db); assert.equal(S.view(db).exists, false);
+  const one = await S.update(db, { fetchImpl: yahoo('2026-11-02', { tweak: { revise: 'MSFT' } }), now: day('2026-11-03') });
+  assert.equal(one.ok, true, one.issues?.join()); assert.match(one.replaced.join(), /MSFT: history replaced/); assert.ok(S.view(db).revisions >= 1);
+  assert.equal(db.prepare("select count(*) n from shadow_bars where date='2026-11-02'").get().n > 0, true);
+  const db2 = rig(); await S.update(db2, { fetchImpl: yahoo('2026-10-30'), now: day('2026-10-31') });
+  const before = JSON.stringify(S.load(db2)), many = S.UNIVERSE.slice(0, S.REPLACE_MAX + 1).map(u => u[0]);
+  const r = await S.update(db2, { fetchImpl: yahoo('2026-11-02', { tweak: { reviseMany: many } }), now: day('2026-11-03') });
+  assert.equal(r.ok, false); assert.match(r.issues.join(), /DATA_REVISED@.*Too many shares/);
+  assert.equal(JSON.stringify(S.load(db2)), before);
+  assert.equal(db2.prepare("select count(*) n from shadow_bars where date='2026-11-02'").get().n, 0);
+  S.reset(db2); assert.equal(S.view(db2).exists, false);
 });
 
 test('this module has no way to reach a broker', () => {
@@ -246,9 +251,9 @@ test('a split during a run re-bases an idle share, refuses one that is held or q
     const db2 = rig(); await S.update(db2, { ...day1, eodhdFetch: eodhd('2026-10-30') });
     const future = await S.update(db2, day2({ sym: idle, date: '2027-03-01', factor: 4 }));
     assert.equal(future.ok, true, future.issues?.join()); assert.equal(S.view(db2).adjustments.length, 0, 'a split dated in the future changes nothing');
-    const db3 = rig(); await S.update(db3, { ...day1, eodhdFetch: eodhd('2026-10-30') }); // an unexplained revision is still refused
+    const db3 = rig(); await S.update(db3, { ...day1, eodhdFetch: eodhd('2026-10-30') }); // an unexplained revision of one share takes the provider history
     const odd = eodhd('2026-11-02'), revised = async u => { const r = await odd(u); if (!u.includes('/api/eod/' + idle + '.US')) return r; const rows = JSON.parse(await r.text()); rows[rows.length - 5].close *= 1.08; rows[rows.length - 5].high *= 1.08; return { ok: true, status: 200, text: async () => JSON.stringify(rows) }; };
-    const bad = await S.update(db3, { ...day2(undefined), eodhdFetch: revised }); assert.equal(bad.ok, false); assert.match(bad.issues.join(), /DATA_REVISED/);
+    const bad = await S.update(db3, { ...day2(undefined), eodhdFetch: revised }); assert.equal(bad.ok, true, bad.issues?.join()); assert.match(bad.replaced.join(), /history replaced/);
   } finally { was === undefined ? delete process.env.PRICE_SOURCE : process.env.PRICE_SOURCE = was; }
 });
 
@@ -354,7 +359,7 @@ test('a small correction to an old day is ignored and recorded, so one corrected
   const four = await S.update(db, { fetchImpl: yahoo('2026-11-02', { tweak: { reviseOld: { sym: 'MSFT', pct: 0.04 } } }), now: day('2026-11-03', 0.5) });
   assert.equal(four.ok, true, 'one old day 4 percent out is an isolated correction (United Utilities, 26 September 2022 was 3.7 percent)');
   const big = await S.update(db, { fetchImpl: yahoo('2026-11-02', { tweak: { reviseOld: { sym: 'MSFT', pct: 0.1 } } }), now: day('2026-11-03', 1) });
-  assert.equal(big.ok, false); assert.match(big.issues.join(), /MSFT: DATA_REVISED@.* \(10\.0 percent, 1 day differ\)/);
+  assert.equal(big.ok, true); assert.match(big.replaced.join(), /MSFT: history replaced, worst .* \(10\.0 percent, 1 day differ\)/);
 });
 
 test('a recent close restated by a few percent on one day is kept and recorded, not refused; a change of 5 percent or more still stops the run', async () => {
@@ -362,5 +367,5 @@ test('a recent close restated by a few percent on one day is kept and recorded, 
   const small = await S.update(db, { fetchImpl: yahoo('2026-11-02', { tweak: { reviseRecent: { sym: 'MSFT', pct: 0.02 } } }), now: day('2026-11-03') }); // London closes are restated by 1.5 to 2 percent every few weeks
   assert.equal(small.ok, true, small.issues?.join()); assert.ok(S.view(db).revisions >= 1);
   const big = await S.update(db, { fetchImpl: yahoo('2026-11-02', { tweak: { reviseRecent: { sym: 'MSFT', pct: 0.08 } } }), now: day('2026-11-03', 1) });
-  assert.equal(big.ok, false); assert.match(big.issues.join(), /MSFT: DATA_REVISED@/);
+  assert.equal(big.ok, true); assert.match(big.replaced.join(), /MSFT: history replaced/);
 });

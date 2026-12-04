@@ -19,7 +19,7 @@ export function createScheduler({ db, at, run, now = Date.now, retries = 3, retr
       let r; try { r = await run(); } catch (e) { r = { ok: false, issues: [String(e.message || e)] }; }
       // A fetch that works but finds no newer session than expected means the provider has not published yet (or it was a holiday): try again a few times, then accept it.
       const want = lastWeekday(d), late = !!(r.ok && r.asOf && r.asOf < want), wait = late && tried.length + 1 < retries;
-      const detail = !r.ok ? (r.issues || ['unknown']).join('; ').slice(0, 500) : wait ? `waiting for the ${want} session; the newest stored is ${r.asOf}` : late ? `no session newer than ${r.asOf} (expected ${want}): a market holiday, or the provider has not published it` : r.asOf || '';
+      const detail = !r.ok ? (r.issues || ['unknown']).join('; ').slice(0, 500) : wait ? `waiting for the ${want} session; the newest stored is ${r.asOf}` : late ? `no session newer than ${r.asOf} (expected ${want}): a market holiday, or the provider has not published it` : (r.asOf || '') + (r.replaced?.length ? '; ' + r.replaced.join('; ') : '');
       db.prepare('insert into shadow_auto(day,at,ok,steps,detail) values(?,?,?,?,?)').run(d, t, r.ok && !wait ? 1 : 0, r.steps ?? 0, detail);
       return r;
     } finally { busy = false; }

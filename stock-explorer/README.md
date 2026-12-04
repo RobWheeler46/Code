@@ -274,3 +274,7 @@ A revision to stored history is now judged by how many days it touches, not only
 ## Fills at the open and yesterday's close (version 2026.12.03.1)
 
 On 2 December the practice account showed 8 Chipotle shares a minute after the US open while the buy order still said waiting, and the position check halted. A difference that our own live limit orders explain (a buy that has just filled, a sell that has just gone through) now gets 15 minutes to settle; anything else, or anything still there after that, halts as before. The price fetch now treats a restatement of the newest stored close like any other recent day, and a refusal names the worst day and how many days differ.
+
+## One revised share no longer stops the fetch (version 2026.12.04.1)
+
+From 1 to 4 December every daily fetch was refused because the provider rewrote nine days of IAG.L history (worst 5.6 percent, 8 April 2025). When one share's history changes beyond the correction rules and no split explains it, the fetch now takes the provider's version for that share alone, records every changed day in the revisions table, logs it, and sends a "Price history replaced" alert. Paper fills already made are not changed. More than three such shares in one fetch, or any change to the exchange rate history, still refuses and stores nothing, because that looks like a provider fault.

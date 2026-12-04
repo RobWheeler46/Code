@@ -163,7 +163,7 @@ function sealCouncil() { // cached per stored session count; the first record fo
 // SHADOW_AUTO=07:00 fetches real prices every day at that time (UTC), catching up after a restart; unset means button only.
 let SCHED = null;
 if (process.env.SHADOW_AUTO) {
-  SCHED = createScheduler({ db, at: process.env.SHADOW_AUTO, run: async () => { const r = await runShadow(); console.log('[daily fetch]', r.ok ? `ok, ${r.steps} new session(s), as of ${r.asOf}` : 'REFUSED ' + r.issues.join('; ')); return r; } });
+  SCHED = createScheduler({ db, at: process.env.SHADOW_AUTO, run: async () => { const r = await runShadow(); console.log('[daily fetch]', r.ok ? `ok, ${r.steps} new session(s), as of ${r.asOf}${r.replaced?.length ? '; ' + r.replaced.join('; ') : ''}` : 'REFUSED ' + r.issues.join('; ')); return r; } });
   const go = () => SCHED.tick().catch(e => console.error('[daily fetch] scheduler error', e));
   setInterval(go, 60000).unref(); setTimeout(go, 10000).unref();
 }
@@ -210,7 +210,7 @@ if (ALERTS) {
       else autoLog = db.prepare('select id, kind, key, detail from auto_log where id > ? order by id limit 20').all(Number(from));
     }
     const l = SCHED?.status().last, res = await watch(ALERTS, { halt: LC?.ex.halted() ?? null, unknown: LC?.ex.unknown() ?? [], unprotected: LC?.unprotected() ?? [], failedExits: (LC?.failedExits() ?? []).filter(x => x.tries >= EXIT_TRIES),
-      fetchFailed: l && !l.ok ? { day: l.day, detail: l.detail } : null, autoLog });
+      fetchFailed: l && !l.ok ? { day: l.day, detail: l.detail } : null, replaced: l?.ok && /history replaced/.test(l.detail ?? '') ? { day: l.day, detail: l.detail } : null, autoLog });
     const lost = res.some(r => r.key.startsWith('auto-log:') && !r.sent && r.reason !== 'COOLDOWN'); // a failed send is retried next minute
     if (autoLog.length && !lost) ALERTS.state('autoLogId', autoLog.at(-1).id);
   };

@@ -8,7 +8,7 @@ import { fetchFacts, fetchEarnings, fetchTickerList, namePattern, COMPANIES, SOU
 import { buildFund } from './fundamentals.js';
 
 export const SHADOW_MODE = 'SHADOW_FORWARD';
-export const REVISION_TOLERATED = 0.03, REVISION_ISOLATED = 0.05, REVISION_ISOLATED_DAYS = 5, REVISION_RECENT = 6, REVISION_RECENT_TOLERATED = 0.015; // recent days: closing prices are often finalised a few days later (London especially), by a fraction of a percent; a split moves far more // up to 3 percent on any old days; up to 5 percent when only a handful of old days differ (a split or rights issue moves every earlier day)
+export const REVISION_TOLERATED = 0.03, REVISION_ISOLATED = 0.05, REVISION_ISOLATED_DAYS = 5, REVISION_RECENT = 6, REVISION_RECENT_TOLERATED = 0.015, REPLACE_MAX = 3; // more shares than this rewritten in one fetch looks like a provider fault, not a correction // recent days: closing prices are often finalised a few days later (London especially), by a fraction of a percent; a split moves far more // up to 3 percent on any old days; up to 5 percent when only a handful of old days differ (a split or rights issue moves every earlier day)
 //  // an old day the feed now prices up to 3 percent differently is a correction, not a split: ignored and recorded
 export const MOVE_FLAG = 0.15; // a one day move bigger than this with no split to explain it is flagged for a look
 export const isUK = sym => sym.endsWith('.L'); // London shares carry a .L suffix: VOD.L
@@ -155,6 +155,7 @@ export async function refresh(db, { fetchImpl, eodhdFetch, eodhdKey, now = Date.
   if (issues.length) return { ok: false, issues: issues.sort() };
   if (first && drop.length > Math.ceil(candidates.length * LEFT_OUT_MAX)) return { ok: false, issues: [`TOO_MANY_LEFT_OUT: ${drop.length} of ${candidates.length} shares cannot be used, which looks like a problem with the plan or the key, not with single shares. Nothing was stored.`, ...drop.map(([s, why]) => `${s}: ${why}`).sort().slice(0, 20)] };
   const old = db.prepare('select date, c from shadow_bars where symbol=?');
+  const replaced = []; // shares whose history the provider rewrote with no split to explain it: we take the provider's version for that share alone, rather than let one share stop every fetch
   const rebase = new Map(); // shares whose whole history is replaced because a split explains the change
   const revised = []; // small corrections to old days: we keep what we stored (inserts ignore existing days), and record that the feed now says otherwise
   for (const [sym, r] of Object.entries(got)) { // history we already hold must not have changed in a way a split explains or a recent day shows
@@ -167,11 +168,15 @@ export async function refresh(db, { fetchImpl, eodhdFetch, eodhdKey, now = Date.
     if (diffs.every(x => x.rel < base(x) || (few && x.rel < REVISION_ISOLATED))) { revised.push(...diffs); continue; } // yesterday's close restated is the most common case of all, so the newest stored day is treated like any recent day // not a split, not recent: a data correction, and 2022 is not today
     const sp = eod ? Eodhd.explainSplit(mine, r.bars, r.splits ?? []) : null;
     const worst = diffs.reduce((w, x) => x.rel > w.rel ? x : w);
-    if (!sp) issues.push(`${sym}: DATA_REVISED@${worst.date} (${(worst.rel * 100).toFixed(1)} percent, ${diffs.length} day${diffs.length === 1 ? '' : 's'} differ)`); // the worst day and how many, so the reason can be read from the alert
+    if (!sp && sym !== FX) replaced.push({ sym, diffs, msg: `${sym}: history replaced, worst ${worst.date} (${(worst.rel * 100).toFixed(1)} percent, ${diffs.length} day${diffs.length === 1 ? '' : 's'} differ)` });
+    else if (!sp) issues.push(`${sym}: DATA_REVISED@${worst.date} (${(worst.rel * 100).toFixed(1)} percent, ${diffs.length} day${diffs.length === 1 ? '' : 's'} differ)`); // the worst day and how many, so the reason can be read from the alert
     else if (heldOrQueued(db, sym)) issues.push(`${sym}: SPLIT_WHILE_HELD (${sp.factor}:1 on ${sp.date}). The paper portfolio holds or is about to buy this share, and a split would change its share count. Close it first, or delete the run and start again.`);
     else rebase.set(sym, sp);
   }
+  if (replaced.length > REPLACE_MAX) issues.push(...replaced.map(x => x.msg.replace(': history replaced, worst ', ': DATA_REVISED@') + '. Too many shares revised at once to accept'));
   if (issues.length) return { ok: false, issues };
+  for (const x of replaced) revised.push(...x.diffs);
+  const swap = new Set(replaced.map(x => x.sym));
   // New days only: a big one day move that no split explains (bars are already split adjusted) may be a spin-off, rights issue or bad data. Flagged, never changed.
   const moves = [];
   for (const [sym, r] of Object.entries(got)) {
@@ -188,12 +193,12 @@ export async function refresh(db, { fetchImpl, eodhdFetch, eodhdKey, now = Date.
     }
     for (const [sym, date, move] of moves) flag.run(sym, date, move, new Date(now).toISOString());
     for (const x of revised) db.prepare('insert or replace into shadow_revisions values(?,?,?,?,?)').run(x.sym, x.date, x.was, x.now, new Date(now).toISOString());
-    for (const [sym, r] of Object.entries(got)) { const put = rebase.has(sym) ? replace : ins;
+    for (const [sym, r] of Object.entries(got)) { const put = rebase.has(sym) || swap.has(sym) ? replace : ins;
       if (rebase.has(sym)) { const sp = rebase.get(sym); adj.run(new Date(now).toISOString(), sym, sp.date, sp.factor); older.run(sp.factor, sp.factor, sp.factor, sp.factor, sp.factor, sym, r.bars[0].date); } // days that fell off the front of the new window are scaled in place, so no history is left in the old units
       for (const b of r.bars) put.run(sym, b.date, r4(b.o), r4(b.h), r4(b.l), r4(b.c), b.v); log.run(sym, new Date(now).toISOString(), r.sha, r.asOf, r.bars.length); }
     db.exec('commit');
   } catch (e) { db.exec('rollback'); throw e; }
-  return { ok: true, leftOut: drop.length };
+  return { ok: true, leftOut: drop.length, replaced: replaced.map(x => x.msg) };
 }
 
 // Engine data shape from stored bars: only sessions present for every share and the exchange rate.
@@ -202,7 +207,7 @@ let dataMemo = null; // the paper run's data, rebuilt only when bars, accounts o
 export function buildData(db, { table = 'shadow_bars', universe = activeUniverse(db), minHistory = MIN_HISTORY } = {}) {
   const std = table === 'shadow_bars';
   // "structure" is everything that could change an already scored day: who is in, any split re-basing, and the accounts data. New bars alone do not change it.
-  const structure = std ? E.short({ u: universe.map(u => u[0]), adj: db.prepare('select count(*) n from shadow_adjustments').get().n, facts: db.prepare('select group_concat(sha) s from shadow_facts').get().s ?? '' }) : null;
+  const structure = std ? E.short({ u: universe.map(u => u[0]), adj: db.prepare('select count(*) n from shadow_adjustments').get().n, rev: db.prepare('select count(*) n from shadow_revisions').get().n, facts: db.prepare('select group_concat(sha) s from shadow_facts').get().s ?? '' }) : null;
   const key = std ? structure + '|' + JSON.stringify(db.prepare('select count(*) n, max(date) d from shadow_bars').get()) + '|' + db.prepare('select count(*) n from shadow_dividends').get().n : null;
   if (std && dataMemo?.db === db && dataMemo.key === key) return dataMemo.D;
   const by = {};
@@ -256,7 +261,7 @@ export async function update(db, opts = {}) {
   else if (s.data = D, s.nav.at(-1).date !== D.dates[s.cursor - 1]) return { ok: false, issues: ['STATE_DOES_NOT_MATCH_STORED_DATA'] };
   let steps = 0; while (E.stepDay(s)) steps++;
   save(db, s);
-  return { ok: true, steps, asOf: D.dates.at(-1), accounts };
+  return { ok: true, steps, asOf: D.dates.at(-1), accounts, replaced: r.replaced ?? [] };
 }
 export const reset = db => db.exec('delete from shadow_state; delete from shadow_bars; delete from shadow_bars_yahoo; delete from shadow_bars_eodhd; delete from shadow_eodhd_issue; delete from shadow_fetch; delete from shadow_meta; delete from shadow_adjustments; delete from shadow_moves; delete from shadow_dropped; delete from shadow_revisions; delete from shadow_dividends;');
 
