@@ -122,6 +122,7 @@ const priceAge = () => { try { const d = db.prepare('select max(date) d from sha
 const brokerView = () => !LC ? { configured: false } : { configured: true, halt: LC.ex.halted(), haltDetail: LC.ex.haltDetail(), stale: priceAge(),
   unknown: LC.ex.unknown().map(u => ({ key: u.key, ticker: u.ticker, side: u.side, qty: u.qty, note: u.note })),
   unprotected: LC.unprotected().map(c => ({ ticker: c.ticker, held: c.need, covered: c.covered, stop: c.stop })),
+  holdings: LC.unprotectedOrHeld().map(h => ({ symbol: Instruments.symbolFor(h.ticker), qty: h.need, paid: db.prepare('select price from lc_fillpx where key=?').get(h.entry)?.price ?? null, stop: Number(h.stop) || null, covered: Math.abs(h.covered - h.need) < 1e-6, exiting: !!LC.exitState(h.entry) })),
   failedExits: LC.failedExits().map(x => ({ ticker: x.ticker, tries: x.tries })),
   certified: [...LC.ex.cap].filter(c => c.startsWith('STOP:')).map(c => Instruments.symbolFor(c.slice(5))), // shares cleared to trade at the practice account
   recent: db.prepare('select key,ticker,side,type,qty,price,state,note from intents order by created desc limit 20').all() };

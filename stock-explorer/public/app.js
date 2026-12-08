@@ -174,12 +174,7 @@ function brokerCard() {
   if (!b) return '';
   const head3 = '<h3>Practice broker (Trading 212 demo)</h3>';
   if (!b.configured) return head3 + '<p class="sub">Not connected. Set the demo key and secret on the server to turn this on.</p>';
-  const issues = [b.stale && `Prices are ${b.stale.days} days old (newest ${b.stale.date}), so automatic buying is paused until a price fetch succeeds.`, b.halt && `Trading is stopped: ${b.halt.replaceAll('_', ' ').toLowerCase()}.${b.haltDetail ? ' ' + b.haltDetail + '.' : ''}`, ...b.unknown.map(u => `An order for ${u.ticker} has an unknown result and must be checked.`),
-    ...b.unprotected.map(u => `${u.ticker}: ${u.held} shares held, ${u.covered} covered by a stop.`)].filter(Boolean);
-  return head3 + `<div class="card">${issues.length ? issues.map(i => `<p class="err">${esc(i)}</p>`).join('') : '<p><b>All clear.</b> Every share held has a stop and the broker agrees with us.</p>'}<p class="sub"><b>${(b.certified ?? []).length}</b> ${(b.certified ?? []).length === 1 ? 'share is' : 'shares are'} certified for practice trading${(b.certified ?? []).length ? `: ${esc([...b.certified].sort().join(', '))}` : ''}.</p>
-    <div class="row"><button class="b alt" data-br="sync">Check broker now</button>
-      ${S.auth?.required && b.halt ? '<input id="brcode" inputmode="numeric" autocomplete="one-time-code" size="10" placeholder="Fresh code" aria-label="Fresh code from your authenticator app">' : ''}
-      <button class="b alt" data-br="clear-halt" ${b.halt ? '' : 'disabled'}>Resume after checks</button></div></div>` + instrumentsNote() +
+  return head3 + `<p class="sub"><b>${(b.certified ?? []).length}</b> ${(b.certified ?? []).length === 1 ? 'share is' : 'shares are'} certified for practice trading${(b.certified ?? []).length ? `: ${esc([...b.certified].sort().join(', '))}` : ''}.</p>` + instrumentsNote() +
     (adv() ? table(['Order', 'Company', 'Side', 'Type', '#Shares', '#Price', 'State'], b.recent.map(o => tr([`<code>${esc(o.key)}</code>`, esc(o.ticker), o.side, o.type, num(o.qty), num(o.price), esc(o.state.toLowerCase() + (o.note ? ` (${o.note.toLowerCase()})` : ''))]))) : '') + autoCard();
 }
 
@@ -213,9 +208,7 @@ function autoCard() {
   if (!u.allowed) return title + `<p class="sub">Switched off at the server: ${esc(u.reason)}.</p>`;
   const rows = u.compare.length ? table(['Share', '#Paper portfolio', '#Practice account'], u.compare.map(r => tr([esc(r.symbol), num(r.paper), num(`<span class="${r.paper === r.practice ? '' : 'err'}">${r.practice}</span>`)]))) + '<p class="sub">They can differ: the practice account fills at real prices and runs its own stops.</p>' : '';
   return title + `<div class="card"><p>${u.enabled ? '<b>On.</b> Each weekday just before the US market opens it places the practice buys decided the evening before, then keeps stops and checks in place.' : '<b>Off.</b> Nothing is placed automatically. Stops and checks on anything already held still run.'}</p>
-    <p class="sub">Largest order £${u.maxOrderGbp}, at most ${u.maxNewPerDay} new orders a day. Only shares listed as certified on the server are traded. Practice money only.</p>${u.halt ? `<p class="err">Trading is stopped: ${esc(u.halt.replaceAll('_', ' ').toLowerCase())}.</p>` : ''}${err}
-    <div class="row">${u.enabled ? '<button class="b alt" data-au="disable">Stop automatic practice orders</button>'
-      : `${S.auth?.required ? '<input id="aucode" inputmode="numeric" autocomplete="one-time-code" size="10" placeholder="Fresh code" aria-label="Fresh code from your authenticator app">' : ''}<button class="b" data-au="enable">Start automatic practice orders</button>`}</div></div>` + rows +
+    <p class="sub">Largest order £${u.maxOrderGbp}, at most ${u.maxNewPerDay} new orders a day. Only shares listed as certified on the server are traded. Practice money only.</p>${u.halt ? `<p class="err">Trading is stopped: ${esc(u.halt.replaceAll('_', ' ').toLowerCase())}.</p>` : ''}${err}</div>` + rows +
     (adv() && u.log.length ? '<h4>Recent activity</h4>' + table(['Time', 'What', 'Detail'], u.log.map(l => tr([esc(l.at.slice(0, 16).replace('T', ' ')), esc(l.kind.toLowerCase().replaceAll('_', ' ')), esc((l.key ? l.key + ' ' : '') + l.detail)]))) : '');
 }
 
@@ -404,8 +397,6 @@ const allowedRows = p => [['Money invested at most', 'exposure', pc(p.grossMax *
 function todayPage() {
   if (!S.ready) return head('Today', 'Practice and pretend money only. Live is locked.') + '<p class="notice" role="status">Checking everything. This takes a moment.</p>';
   const b = S.br, u = S.au, sh = S.sh, i = S.ins, g = S.gl, issues = [];
-  if (b?.stale) issues.push([`Prices are ${b.stale.days} days old (newest ${b.stale.date}), so automatic buying is paused until a price fetch succeeds.`, '#lab/paper']);
-  if (b?.configured && b.halt) issues.push([`Trading is stopped: ${b.halt.replaceAll('_', ' ').toLowerCase()}.${b.haltDetail ? ' ' + b.haltDetail + '.' : ''}`, '#lab/practice']);
   if (b?.unknown?.length) issues.push([`${plural(b.unknown.length, 'practice order')} with an unknown result.`, '#lab/practice']);
   for (const x of b?.unprotected ?? []) issues.push([`${x.ticker} is held without a full protective stop.`, '#lab/practice']);
   for (const x of b?.failedExits ?? []) issues.push([`${x.ticker}: the exit has not filled (${x.tries} ${x.tries === 1 ? 'try' : 'tries'}). The stop is back and the share is still held.`, '#lab/practice']);
@@ -432,14 +423,8 @@ function todayPage() {
     <div class="card kpi"><div class="label">Against holding everything</div><div class="val ${cls(c?.diffPct)}">${c ? pc(c.diffPct) : '-'}</div></div>
     <div class="card kpi"><div class="label">Sessions so far</div><div class="val">${c ? c.days : 0}</div></div></div>${c && c.days < 20 ? '<p class="sub">Too few sessions to say anything yet. Judge it over months.</p>' : ''}<p><a href="#lab/paper">Open the paper run</a></p>`
     : '<p class="sub">Not started. <a href="#lab/paper">Start the paper run</a>.</p>';
-  const held = u?.compare?.length ? table(['Share', '#Paper portfolio', '#Practice account'], u.compare.map(r => tr([esc(r.symbol), num(r.paper), num(`<span class="${r.paper === r.practice ? '' : 'err'}">${r.practice}</span>`)]))) : '<p class="sub">Nothing is held at the practice account.</p>';
-  const nw = u?.nextWindow, next = [`Daily price fetch: ${fetchOn ? 'every day at ' + esc(sh.auto.at) + ' UTC' : 'off, press the button each morning'}.`,
-    ...(S.ct && ['ARMED', 'ENTRY', 'EXIT'].includes(S.ct.state) ? [`Practice fill test: ${S.ct.state === 'ARMED' ? 'armed, it runs at the next US session once a fresh price is available' : 'running now'}.`] : []),
-    autoOn ? `Automatic orders go out ${nw?.open ? '<b>now</b> (the window is open)' : 'next on <b>' + when(nw?.at) + '</b>'}, just before the US market opens.` : 'Automatic orders are off, so nothing will be placed.'];
-  const log = (u?.log ?? []).filter(l => !['SKIP'].includes(l.kind)).slice(0, 6);
-  const happened = log.length ? `<div class="card">${log.map(l => `<p style="margin:4px 0"><span class="sub">${esc(l.at.slice(5, 16).replace('T', ' '))}</span> <b>${esc(l.kind.toLowerCase().replaceAll('_', ' '))}</b> ${esc(l.detail)}</p>`).join('')}</div>` : '<p class="sub">Nothing yet.</p>';
-  return head('Today', 'Practice and pretend money only. Live is locked.') + health + `<h3>What is switched on</h3>${switches}<h3>Paper run on real prices</h3>${paper}
-    <h3>Practice account</h3>${held}<h3>What happens next</h3>${next.map(t => `<p style="margin:4px 0">${t}</p>`).join('')}<h3>What just happened</h3>${happened}`;
+  return head('Today', 'Practice and pretend money only. Live is locked.') + `<div class="card"${practiceHeadline().bad ? ' style="border-color:var(--bad)"' : ''}><p style="margin:0"><b>Practice trading:</b> ${practiceHeadline().html ? practiceHeadline().text : esc(practiceHeadline().text)} <a href="#lab/practice">Open</a></p></div>` + health + `<h3>What is switched on</h3>${switches}<h3>Paper run on real prices</h3>${paper}
+    ${holdingsTable()}${recentActivity(6)}`;
 }
 
 // The go-live checklist: measured evidence plus the owner's own statements. Passing it unlocks a next step, never a real order.
@@ -495,7 +480,40 @@ function maybeLoadCt() {
   api('GET', '/api/v1/certtest').then(j => { S.ct = j; }, () => {}).finally(() => { S.ctBusy = false; S.ctAt = Date.now(); if (S.ct && ['ARMED', 'ENTRY', 'EXIT'].includes(S.ct.state)) setTimeout(render, 16000); render(); });
 }
 function practicePage() {
-  return head('Practice account', 'Your Trading 212 practice account: pretend money, real orders, so it shows how execution behaves. Nothing here touches real money.') + stopAllNote() + (brokerCard() || '<p class="sub">Loading...</p>') + execSection() + certCard();
+  return head('Practice account', 'Your Trading 212 practice account: pretend money, real orders. Nothing here touches real money.') + practiceStatus() + holdingsTable() + recentActivity() + execSection()
+    + `<details class="card" id="setup" ${S.setupOpen ? 'open' : ''}><summary><b>Setup and certification</b> <span class="sub">shares certified, share check, fill tests, automatic order limits</span></summary>${stopAllNote()}${brokerCard()}${autoCard()}${certCard()}</details>`;
+}
+
+// Practice trading in one place: is it running, what is held, what just happened. Used by the Practice page and by Today.
+function practiceHeadline() {
+  const b = S.br, u = S.au, nw = u?.nextWindow;
+  if (!b?.configured) return { bad: false, text: 'Not connected to the practice broker.' };
+  if (b.halt) return { bad: true, text: `Stopped: ${b.halt.replaceAll('_', ' ').toLowerCase()}.${b.haltDetail ? ' ' + b.haltDetail + '.' : ''}` };
+  if (b.stale) return { bad: true, text: `Paused: prices are ${b.stale.days} days old (newest ${b.stale.date}), so there is no automatic buying until a price fetch succeeds.` };
+  if (!u?.allowed) return { bad: false, text: 'Automatic orders are not permitted on this server.' };
+  if (!u.enabled) return { bad: false, text: 'Automatic orders are off. Stops on anything already held still run.' };
+  return { bad: false, text: `Running. Automatic orders go out ${nw?.open ? '<b>now</b> (the window is open)' : 'next on <b>' + when(nw?.at) + '</b>'}, just before the US market opens.`, html: true };
+}
+function holdingsTable() {
+  const h = S.br?.holdings ?? [];
+  if (!S.br?.configured) return '';
+  return '<h3>What it holds now</h3>' + (h.length ? table(['Share', '#Held', '#Paid', '#Stop', 'Protection'], h.map(x => tr([esc(x.symbol), num(x.qty), num(x.paid == null ? '-' : usd(x.paid)), num(x.stop == null ? '-' : usd(x.stop)), x.exiting ? 'Being sold' : x.covered ? '<span class="pill buy">Stop in place</span>' : '<b class="err">No full stop</b>']))) : '<p class="sub">Nothing is held right now.</p>');
+}
+function recentActivity(n = 8) {
+  const log = (S.au?.log ?? []).filter(l => l.kind !== 'SKIP').slice(0, n);
+  return '<h3>What happened recently</h3>' + (log.length ? `<div class="card">${log.map(l => `<p style="margin:4px 0"><span class="sub">${esc(l.at.slice(5, 16).replace('T', ' '))}</span> <b>${esc(l.kind.toLowerCase().replaceAll('_', ' '))}</b> ${esc(l.detail)}</p>`).join('')}</div>` : '<p class="sub">Nothing yet.</p>');
+}
+function practiceStatus() {
+  const b = S.br, u = S.au;
+  if (!b) return '<p class="sub">Loading...</p>';
+  const hl = practiceHeadline(), err = S.err ? `<p class="err" role="alert">${esc(S.err)}</p>` : '';
+  const code = id => S.auth?.required ? `<input id="${id}" inputmode="numeric" autocomplete="one-time-code" size="10" placeholder="Fresh code" aria-label="Fresh code from your authenticator app">` : '';
+  const lines = [...(b.unknown ?? []).map(x => `An order for ${x.ticker} has an unknown result and must be checked.`), ...(b.unprotected ?? []).map(x => `${x.ticker}: ${x.held} shares held, ${x.covered} covered by a stop.`), ...(b.failedExits ?? []).map(x => `${x.ticker}: the exit has not filled after ${x.tries} tries. The stop is back.`)];
+  const ok = !b.halt && !lines.length && b.configured ? '<p class="sub">Every share held has a stop and the broker agrees with us.</p>' : '';
+  const auto = u?.allowed ? (u.enabled ? '<button class="b alt" data-au="disable">Stop automatic practice orders</button>' : `${code('aucode')}<button class="b" data-au="enable">Start automatic practice orders</button>`) : '';
+  const resume = b.halt ? `${code('brcode')}<button class="b" data-br="clear-halt">Resume after checks</button>` : '';
+  return `<div class="card" ${hl.bad ? 'style="border-color:var(--bad)"' : ''}><p style="margin-top:0;font-size:1.1em"><b class="${hl.bad ? 'err' : ''}">${hl.html ? hl.text : esc(hl.text)}</b></p>${lines.map(t => `<p class="err">${esc(t)}</p>`).join('')}${ok}${err}
+    <div class="row">${resume}${b.configured ? '<button class="b alt" data-br="sync">Check broker now</button>' : ''}${auto}</div></div>`;
 }
 
 // What the stop did, in plain words.
@@ -533,6 +551,7 @@ function render() {
   else body = chips(LAB, w.sec, id => '#lab/' + id, 'Lab sections') + (w.sec === 'paper' ? realPage(S.sh, 'paper') : w.sec === 'research' ? realPage(S.sh, 'research') : w.sec === 'practice' ? practicePage() : w.sec === 'checklist' ? checklistPage()
     : chips(SIM, w.sub, id => '#lab/simulator/' + id, 'Simulator pages') + (v ? PAGE[SIMPAGE[w.sub]](v) : '<p>Loading...</p>'));
   $('#main').innerHTML = body;
+  $('#setup')?.addEventListener('toggle', e => { S.setupOpen = e.target.open; });
   document.title = `${AREAS.find(a => a[0] === w.area)[1]}${w.sec ? ' · ' + LAB.find(s => s[0] === w.sec)[1] : ''} | Stock Explorer AI`;
   if (w.area === 'today' || w.area === 'live' || w.sec === 'checklist') maybeLoadGo();
   if (w.sec === 'research') { maybeLoadFc(); maybeLoadLh(); maybeLoadResearch(); }

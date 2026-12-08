@@ -282,3 +282,7 @@ From 1 to 4 December every daily fetch was refused because the provider rewrote 
 ## Old prices are now shown and alerted (version 2026.12.08.1)
 
 The automatic buyer already skipped when the newest price was more than four days old, but silently. The Practice page and the Today list now say "Prices are N days old, so automatic buying is paused", and one phone alert ("Automatic buying paused") is sent per stale price date.
+
+## A simpler Practice page (version 2026.12.08.2)
+
+The Practice account page now opens with one status line (running, paused for old prices, or stopped with the reason and the Resume button), then what it holds now (quantity, price paid, stop price, whether the stop is in place), what happened recently, and the fill comparison. Share certification, the share check, fill tests and the automatic order limits moved into a closed "Setup and certification" section. Today shows the same status line, holdings and recent activity. The server's broker view gained a `holdings` list.
