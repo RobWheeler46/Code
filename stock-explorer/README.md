@@ -278,3 +278,7 @@ On 2 December the practice account showed 8 Chipotle shares a minute after the U
 ## One revised share no longer stops the fetch (version 2026.12.04.1)
 
 From 1 to 4 December every daily fetch was refused because the provider rewrote nine days of IAG.L history (worst 5.6 percent, 8 April 2025). When one share's history changes beyond the correction rules and no split explains it, the fetch now takes the provider's version for that share alone, records every changed day in the revisions table, logs it, and sends a "Price history replaced" alert. Paper fills already made are not changed. More than three such shares in one fetch, or any change to the exchange rate history, still refuses and stores nothing, because that looks like a provider fault.
+
+## Old prices are now shown and alerted (version 2026.12.08.1)
+
+The automatic buyer already skipped when the newest price was more than four days old, but silently. The Practice page and the Today list now say "Prices are N days old, so automatic buying is paused", and one phone alert ("Automatic buying paused") is sent per stale price date.

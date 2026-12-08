@@ -118,7 +118,8 @@ if (process.env.T212_DEMO_KEY && process.env.T212_DEMO_SECRET) {
   ex.recover(); LC = new Lifecycle(ex);
 }
 if (LC) LC.ex.onHalt = (reason, detail) => console.log('[halt]', reason, detail || '');
-const brokerView = () => !LC ? { configured: false } : { configured: true, halt: LC.ex.halted(), haltDetail: LC.ex.haltDetail(),
+const priceAge = () => { try { const d = db.prepare('select max(date) d from shadow_bars').get().d, n = d ? Math.floor((Date.now() - Date.parse(d)) / 864e5) : 0; return n > 4 ? { date: d, days: n } : null; } catch { return null; } }; // the same four day limit the automatic buyer uses
+const brokerView = () => !LC ? { configured: false } : { configured: true, halt: LC.ex.halted(), haltDetail: LC.ex.haltDetail(), stale: priceAge(),
   unknown: LC.ex.unknown().map(u => ({ key: u.key, ticker: u.ticker, side: u.side, qty: u.qty, note: u.note })),
   unprotected: LC.unprotected().map(c => ({ ticker: c.ticker, held: c.need, covered: c.covered, stop: c.stop })),
   failedExits: LC.failedExits().map(x => ({ ticker: x.ticker, tries: x.tries })),
@@ -210,7 +211,7 @@ if (ALERTS) {
       else autoLog = db.prepare('select id, kind, key, detail from auto_log where id > ? order by id limit 20').all(Number(from));
     }
     const l = SCHED?.status().last, res = await watch(ALERTS, { halt: LC?.ex.halted() ?? null, unknown: LC?.ex.unknown() ?? [], unprotected: LC?.unprotected() ?? [], failedExits: (LC?.failedExits() ?? []).filter(x => x.tries >= EXIT_TRIES),
-      fetchFailed: l && !l.ok ? { day: l.day, detail: l.detail } : null, replaced: l?.ok && /history replaced/.test(l.detail ?? '') ? { day: l.day, detail: l.detail } : null, autoLog });
+      fetchFailed: l && !l.ok ? { day: l.day, detail: l.detail } : null, stale: AUTO ? priceAge() : null, replaced: l?.ok && /history replaced/.test(l.detail ?? '') ? { day: l.day, detail: l.detail } : null, autoLog });
     const lost = res.some(r => r.key.startsWith('auto-log:') && !r.sent && r.reason !== 'COOLDOWN'); // a failed send is retried next minute
     if (autoLog.length && !lost) ALERTS.state('autoLogId', autoLog.at(-1).id);
   };
