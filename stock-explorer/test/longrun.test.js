@@ -28,6 +28,7 @@ test('long history: fetched into its own table, a failed or late share is left o
   assert.equal(db.prepare("select count(*) n from shadow_bars").get().n, 0, 'the paper run tables are never touched');
   const r = L.computeLong(db, { now: NOW, years: 4, universe: U });
   assert.equal(r.ok, true, r.reason); assert.equal(r.shares, U.length - 2);
+  assert.deepEqual(Object.keys(r.picks.results), ['Current score', 'Momentum', 'Profitability']);
   assert.ok(r.excluded.some(x => x.symbol === 'ADBE' && /after the window/.test(x.why)) && r.excluded.some(x => x.symbol === 'IBM' && /no history/.test(x.why)) && r.excluded.some(x => x.symbol === 'AV.L'));
   assert.equal(r.evidence.length, 4); assert.ok(['supports', 'weak', 'none', 'not_enough_data'].includes(r.verdict));
   assert.ok(r.byYear.length >= 3 && r.byYear.every(y => /^\d{4}$/.test(y.year)));

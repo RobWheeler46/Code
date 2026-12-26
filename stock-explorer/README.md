@@ -303,3 +303,7 @@ This replaces the four areas described above.
 - Removed from the screen: the fictional Simulator, the Live tab, the second price feed comparison, the manual "test the next shares" controls and the share check button. The server still has the simulator and certification routes; the engine is shared with the paper run.
 - The second (Yahoo) feed is no longer fetched when EODHD decides prices.
 - Old addresses redirect: `#live` to the checklist, `#lab/simulator` to the practice account.
+
+## Pick test (version 2026.12.26.3)
+
+The fifteen year run now also tests three ways of picking United States shares against holding them all, by the rules in `docs/pick-test-rules.md`. The result shows under Detail, Research. A stored result without it is run again in the next quiet hours.

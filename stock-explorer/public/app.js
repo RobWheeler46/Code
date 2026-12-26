@@ -195,13 +195,13 @@ function longSection(a) {
 }
 // Five plain English lines that update by themselves; the tables are underneath for anyone who wants them.
 function researchSummary(sh) {
-  const c = S.sc, f = S.ff, cf = S.cf, j = S.lh, r = j?.result, running = j && (j.state === 'fetching' || j.state === 'analysing'), row = (name, text, bad = false) => `<p class="${bad ? 'err' : ''}" style="margin:.5em 0"><b>${name}</b><br>${text}</p>`;
+  const c = S.sc, cf = S.cf, j = S.lh, r = j?.result, running = j && (j.state === 'fetching' || j.state === 'analysing'), row = (name, text, bad = false) => `<p class="${bad ? 'err' : ''}" style="margin:.5em 0"><b>${name}</b><br>${text}</p>`;
   const scores = c ? row('Do the scores predict anything?', `${esc(VERDICT[c.verdict])} <span class="sub">Checked ${c.decisionDays} past days to ${esc(c.to)}.</span>`) : row('Do the scores predict anything?', 'Loading...');
   const longer = running ? row('Over fifteen years', 'Running now. It takes a few minutes.') : r ? row('Over fifteen years', `${esc(EV[r.verdict] ?? r.verdict)} that the overall score ranks shares better than chance, across ${r.sessions} sessions (${esc(r.from)} to ${esc(r.to)}). <span class="sub">Last run ${esc(r.at.slice(0, 10))}. It repeats by itself about once a month.</span>`) : row('Over fifteen years', 'Not run yet. It runs by itself about once a month, in the early hours.');
   const sv = r?.survivorship, surv = sv ? row('How much survivors flatter the results', `The shares checked grew ${sv.basketPct.toFixed(1)} percent a year, against ${sv.benchPct.toFixed(1)} for a fund that carries the failures too: about ${sv.gapPct.toFixed(1)} points a year of flattery.`) : row('How much survivors flatter the results', 'Shown after the next fifteen year run.');
-  const feeds = f ? row('Do the two price sources agree?', `${f.covered} of ${f.shares} shares compared over ${f.days} shared days, average gap ${f.meanClosePct == null ? 'not known' : f.meanClosePct.toFixed(3) + ' percent'}.${f.bigGaps || f.bigOpenGaps ? ' Some days differ by more than the limit.' : ''}`, !!(f.bigGaps || f.bigOpenGaps)) : row('Do the two price sources agree?', 'Loading...');
   const judged = cf?.models?.filter(m => m.enough) ?? [], fwd = cf ? row('The model council, tested on new days', judged.length ? esc(judged.map(m => `${MODEL_NAME[m.key]}: ${(EV[m.status] ?? m.status).toLowerCase()}`).join('; ')) + '.' : `${cf.matured} of ${cf.needDays} days have passed so far. No model is judged until then, so nothing can be bought on its say so.`) : row('The model council, tested on new days', 'Loading...');
-  return '<h3>At a glance</h3><div class="card">' + scores + longer + surv + feeds + fwd + '<p class="sub" style="margin-bottom:0">These update by themselves. Nothing here places an order.</p></div>';
+  const pk = r?.picks, signed = x => pc(x, 1), picks = !pk || !(pk.periods > 48) ? row('Would another way of picking do better?', 'Shown after the next fifteen year run.') : row('Would another way of picking do better?', Object.entries(pk.results).map(([name, m]) => `${esc(name)}: <b>${m.pass ? 'passed' : 'did not pass'}</b>, ${signed(m.excess)} a year against holding everything (${signed(m.recentExcess)} over the last four years), strength of evidence ${m.t.toFixed(1)}.`).join('<br>') + '<br><span class="sub">United States shares only. The pass mark was set before the first result: 2 percent a year better, strength 2.4, still 1 percent better over the last four years, and a worst fall no more than 5 points deeper. A pass changes nothing by itself.</span>');
+  return '<h3>At a glance</h3><div class="card">' + scores + longer + picks + surv + fwd + '<p class="sub" style="margin-bottom:0">These update by themselves. Nothing here places an order.</p></div>';
 }
 // Poll while it runs; otherwise refresh now and then.
 function maybeLoadLh() {
@@ -418,7 +418,7 @@ function render() {
 function maybeLoadResearch() {
   if (!S.sh?.exists || S.rsBusy || (S.rsAt && Date.now() - S.rsAt < 6e5)) return;
   S.rsBusy = true;
-  Promise.allSettled([api('GET', '/api/v1/shadow/signal-check').then(v => { S.sc = v; }), api('GET', '/api/v1/shadow/council').then(v => { S.co = v; }), api('GET', '/api/v1/shadow/council/forward').then(v => { S.cf = v; }), api('GET', '/api/v1/shadow/feeds').then(v => { S.ff = v; })])
+  Promise.allSettled([api('GET', '/api/v1/shadow/signal-check').then(v => { S.sc = v; }), api('GET', '/api/v1/shadow/council').then(v => { S.co = v; }), api('GET', '/api/v1/shadow/council/forward').then(v => { S.cf = v; })])
     .finally(() => { S.rsBusy = false; S.rsAt = Date.now(); render(); });
 }
 function maybeLoadFc() {
@@ -473,7 +473,7 @@ document.addEventListener('click', e => {
       if (r.status === 401 && S.auth?.required) { location.href = '/login.html'; return; }
       const j = await r.json();
       if (j.view) S.sh = j.view;
-      if (j.steps || what === 'reset') S.sc = S.co = S.cf = S.ff = null; S.rsAt = 0; // new sessions make the last check stale
+      if (j.steps || what === 'reset') S.sc = S.co = S.cf = null; S.rsAt = 0; // new sessions make the last check stale
       S.shMsg = what === 'reset' ? (r.ok ? 'Stored prices deleted.' : `Refused: ${j.detail || j.title}`)
         : j.ok ? (j.note || (j.steps ? `Added ${j.steps} new session${j.steps > 1 ? 's' : ''}.` : 'Already up to date.'))
         : `Refused, nothing was saved: ${(j.issues || [j.detail || j.title]).join('; ')}`;

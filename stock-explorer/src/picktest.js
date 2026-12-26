@@ -1,10 +1,7 @@
-// The test fixed in docs/pick-test-rules.md. Run it on a downloaded backup: node scripts/picktest.js <backup.db>
+// The test fixed in docs/pick-test-rules.md. It runs with the long history, on the server's worker thread.
 // Read only for results: nothing in the app uses them.
-import { DatabaseSync } from 'node:sqlite';
-import { pathToFileURL } from 'node:url';
-import * as E from '../src/engine.js';
-import * as L from '../src/longrun.js';
-import { mean, sd } from '../src/signalcheck.js';
+import * as E from './engine.js';
+import { mean, sd } from './signalcheck.js';
 
 export const STEP = 21, FROM = 252, TOP = 0.2, RECENT = 4 * 12; // RECENT: the last 4 years in 21 session periods
 export const MARKS = { excess: 2, t: 2.4, recentExcess: 1, extraFall: 5 };
@@ -53,14 +50,4 @@ export function pickTest(D, pickers = PICKERS) {
     for (const [n, picks] of Object.entries(sets)) { const p = period(D, d, d + STEP, picks, held[n]); rets[n].push(p.ret); held[n] = p.held; }
   }
   return { periods: rets.bench.length, from: D.dates[FROM], to: D.dates.at(-1), benchPerYear: perYear(rets.bench), results: Object.fromEntries(names.map(n => [n, judge(rets[n], rets.bench)])) };
-}
-
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const file = process.argv[2];
-  if (!file) { console.log('Use: node scripts/picktest.js <downloaded backup file>'); process.exit(1); }
-  const { D, included } = L.buildLong(new DatabaseSync(file));
-  if (!D) { console.log(`Not enough long history in that file: ${included} shares. Run the long history on the server first.`); process.exit(1); }
-  const r = pickTest(D), f = x => (x >= 0 ? '+' : '') + x.toFixed(1);
-  console.log(`${r.periods} periods, ${r.from} to ${r.to}. Holding everything: ${f(r.benchPerYear)}% a year.`);
-  for (const [n, m] of Object.entries(r.results)) console.log(`${n.padEnd(14)} ${m.pass ? 'PASS' : 'FAIL'}  against holding ${f(m.excess)}% a year (last 4 years ${f(m.recentExcess)}%), t ${m.t.toFixed(2)}, extra worst fall ${f(m.extraFall)} points`);
 }

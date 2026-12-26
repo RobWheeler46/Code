@@ -137,7 +137,7 @@ let longJob = { state: 'idle' };
 setTimeout(() => setImmediate(warmResearch), 90e3).unref();
 setInterval(() => {
   const h = new Date().getUTCHours(), r = Long.load(db);
-  if (process.env.EODHD_API_KEY && h >= 3 && h <= 5 && longJob.state !== 'fetching' && longJob.state !== 'analysing' && Shadow.buildData(db) && (!r || Date.now() - Date.parse(r.at) > 30 * 864e5)) { console.log('[long history] monthly run'); startLong(); }
+  if (process.env.EODHD_API_KEY && h >= 3 && h <= 5 && longJob.state !== 'fetching' && longJob.state !== 'analysing' && Shadow.buildData(db) && (!r?.picks || Date.now() - Date.parse(r.at) > 30 * 864e5)) { console.log('[long history] monthly run'); startLong(); }
 }, 36e5).unref();
 const longStatus = () => ({ ...longJob, result: Long.load(db), keySet: !!process.env.EODHD_API_KEY });
 function startLong() {

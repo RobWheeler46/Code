@@ -5,6 +5,7 @@ import * as E from './engine.js';
 import * as S from './shadow.js';
 import * as Eodhd from './eodhd.js';
 import { scoreHistory, signalCheck, dayIC, mean } from './signalcheck.js';
+import { pickTest } from './picktest.js';
 import { MODEL_KEYS, modelEvidence, COUNCIL } from './council.js';
 
 export const YEARS = 15, BREAK = 0.25; // a close to close move beyond this in the old history is listed as a possible data break
@@ -105,5 +106,5 @@ export function computeLong(db, opts = {}) {
   const { D, excluded, included, shortened } = buildLong(db, opts);
   if (!D) return { ok: false, reason: `Not enough history: ${included} shares reach back ${opts.years ?? YEARS} years, and at least 20 and a currency rate are needed.`, excluded };
   const fund = db.prepare('select date, c from research_bars where symbol=? order by date').all(BENCH);
-  return longReport(D, { excluded, included, requestedYears: opts.years ?? YEARS, shortened, survivorship: survivorship(D, fund) });
+  return { ...longReport(D, { excluded, included, requestedYears: opts.years ?? YEARS, shortened, survivorship: survivorship(D, fund) }), picks: pickTest(D) };
 }
