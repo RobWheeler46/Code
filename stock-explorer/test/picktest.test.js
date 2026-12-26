@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pickTest, judge, FROM } from '../scripts/pick-test.js';
+import { pickTest, judge, FROM } from '../scripts/picktest.js';
 import * as E from '../src/engine.js';
 
 // Ten shares that each grow at their own steady rate: a picker that knows the rate must beat holding all ten, its opposite must not.

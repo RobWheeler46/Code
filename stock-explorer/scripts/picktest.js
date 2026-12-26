@@ -1,4 +1,4 @@
-// The test fixed in docs/pick-test-rules.md. Run it on a downloaded backup: node scripts/pick-test.js <backup.db>
+// The test fixed in docs/pick-test-rules.md. Run it on a downloaded backup: node scripts/picktest.js <backup.db>
 // Read only for results: nothing in the app uses them.
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
@@ -57,7 +57,7 @@ export function pickTest(D, pickers = PICKERS) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const file = process.argv[2];
-  if (!file) { console.log('Use: node scripts/pick-test.js <downloaded backup file>'); process.exit(1); }
+  if (!file) { console.log('Use: node scripts/picktest.js <downloaded backup file>'); process.exit(1); }
   const { D, included } = L.buildLong(new DatabaseSync(file));
   if (!D) { console.log(`Not enough long history in that file: ${included} shares. Run the long history on the server first.`); process.exit(1); }
   const r = pickTest(D), f = x => (x >= 0 ? '+' : '') + x.toFixed(1);
