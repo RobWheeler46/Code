@@ -249,9 +249,8 @@ export async function update(db, opts = {}) {
   if (!r.ok) return r;
   let accounts; try { accounts = await refreshFacts(db, opts); } catch (e) { accounts = { ran: true, fetched: 0, failed: ['ERROR: ' + String(e.message).slice(0, 120)] }; } // never blocks the price update
   try { await refreshEvents(db, opts); } catch { /* earnings dates are advisory; never block the price update */ }
-  try { // the other feed is for comparison only; never block the price update
-    if ((opts.source ?? source()) === 'eodhd') await refreshYahoo(db, activeUniverse(db).map(u => u[0]), opts);
-    else if (process.env.EODHD_API_KEY || opts.eodhdKey) await Eodhd.refresh(db, activeUniverse(db).map(u => u[0]), { fetchImpl: opts.eodhdFetch, key: opts.eodhdKey, now: opts.now });
+  try { // a second feed only when the free one decides prices; never block the price update
+    if ((opts.source ?? source()) !== 'eodhd' && (process.env.EODHD_API_KEY || opts.eodhdKey)) await Eodhd.refresh(db, activeUniverse(db).map(u => u[0]), { fetchImpl: opts.eodhdFetch, key: opts.eodhdKey, now: opts.now });
   } catch { /* ignored on purpose */ }
   if (eod) { try { await refreshDividends(db, activeUniverse(db).map(u => u[0]).filter(s => !isUK(s)), opts); } catch { /* dividends are informational for the comparison and the cash: never block the price update */ } }
   const D = buildData(db);

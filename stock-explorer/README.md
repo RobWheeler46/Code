@@ -293,3 +293,13 @@ The Practice account page now opens with one status line (running, paused for ol
 - **Weekly scorecard** on Saturday from 09:00 UTC: the last five sessions and the whole run against holding, and the week's practice orders.
 - **Fetch retries** carry on through the day (07:00, 07:30, 08:00, then every three hours). The failure alert waits for the fourth try, about 11:00, which is still before the buying window.
 - **Outside monitor:** set `HEARTBEAT_URL` to a ping address (for example a free healthchecks.io check with a 5 minute period and 30 minutes grace). The app calls it every five minutes and the service alerts you when the calls stop.
+
+## The tidy-up (version 2026.12.26.2)
+
+This replaces the four areas described above.
+
+- **Home** answers what matters: practice trading status, anything that needs attention, whether the picks are beating just holding (last five sessions and the whole run), what is held, and what happened recently. The table of switches shows in Advanced only.
+- **Detail** holds the practice account, paper run, research and go-live checklist. **Settings** is unchanged apart from reading the fixed limits from the server.
+- Removed from the screen: the fictional Simulator, the Live tab, the second price feed comparison, the manual "test the next shares" controls and the share check button. The server still has the simulator and certification routes; the engine is shared with the paper run.
+- The second (Yahoo) feed is no longer fetched when EODHD decides prices.
+- Old addresses redirect: `#live` to the checklist, `#lab/simulator` to the practice account.

@@ -7,21 +7,17 @@ const cls = x => x > 0 ? 'pos' : x < 0 ? 'neg' : '';
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } } };
 
 const S = { v: null, G: {}, level: store.get('level') || 'simple', sel: null, quiet: false, type: '', err: '', focus: null, busy: false };
-// Four areas. Today is the front door. Lab holds everything with pretend money. Live is locked. Settings is shared.
-const AREAS = [['today', 'Today'], ['lab', 'Lab'], ['live', 'Live'], ['settings', 'Settings']];
-const LAB = [['paper', 'Paper run'], ['research', 'Research'], ['practice', 'Practice account'], ['simulator', 'Simulator'], ['checklist', 'Go-live checklist']];
-const SIM = [['overview', 'Overview'], ['portfolio', 'Portfolio'], ['ideas', 'Ideas'], ['performance', 'Performance'], ['decisions', 'Decisions'], ['models', 'Models'], ['runs', 'Runs'], ['controls', 'Controls']];
-const LEGACY = { home: 'today', portfolio: 'lab/simulator/portfolio', ideas: 'lab/simulator/ideas', performance: 'lab/simulator/performance', decisions: 'lab/simulator/decisions', models: 'lab/simulator/models',
-  practice: 'lab/simulator/runs', real: 'lab/paper', safety: 'lab/practice' }; // addresses from before the restructure
+// Three areas. Home answers what matters. Detail holds the pieces behind it. Settings is shared. Real money has no screen: it does not exist.
+const AREAS = [['today', 'Home'], ['lab', 'Detail'], ['settings', 'Settings']];
+const LAB = [['practice', 'Practice account'], ['paper', 'Paper run'], ['research', 'Research'], ['checklist', 'Go-live checklist']];
+const LEGACY = { home: 'today', live: 'lab/checklist', ideas: 'lab/paper', real: 'lab/paper', safety: 'lab/practice', 'lab/simulator': 'lab/practice' }; // addresses from before the tidy-up
 function where() {
-  let [area, sec, sub] = (LEGACY[location.hash.slice(1)] ?? location.hash.slice(1)).split('/');
+  let [area, sec] = (LEGACY[location.hash.slice(1)] ?? location.hash.slice(1)).split('/');
   if (!AREAS.some(a => a[0] === area)) area = 'today';
-  if (area !== 'lab') return { area, sec: null, sub: null };
-  if (!LAB.some(x => x[0] === sec)) sec = 'paper';
-  if (sec !== 'simulator') return { area, sec, sub: null };
-  return { area, sec, sub: SIM.some(x => x[0] === sub) ? sub : 'overview' };
+  if (area !== 'lab') return { area, sec: null };
+  return { area, sec: LAB.some(x => x[0] === sec) ? sec : 'practice' };
 }
-const hrefOf = w => '#' + [w.area, w.sec, w.sub].filter(Boolean).join('/');
+const hrefOf = w => '#' + [w.area, w.sec].filter(Boolean).join('/');
 
 async function api(method, url, body) {
   const get = method === 'GET', r = await fetch(url, { method, headers: get ? {} : { 'content-type': 'application/json' }, body: get ? undefined : JSON.stringify(body ?? {}) }); // with sign-in on, the server refuses a POST that does not declare JSON
@@ -31,8 +27,6 @@ async function api(method, url, body) {
   return j;
 }
 const help = key => { const t = S.G[key]; return `<button type="button" class="help" data-help="${key}" aria-label="What is ${esc(t?.term ?? key)}?">?</button>`; };
-const how = (id, label = 'How calculated?', sym = '') => `<button type="button" class="link" data-metric="${id}" data-symbol="${sym}">${label}</button>`;
-const kpi = (label, hk, val, id, c = '') => `<div class="card kpi"><div class="label">${label} ${help(hk)}</div><div class="val ${c}">${val}</div>${how(id)}</div>`;
 const table = (head, rows) => `<div class="scroll"><table><thead><tr>${head.map(h => `<th${h[0] === '#' ? ' class="n"' : ''}>${esc(h.replace(/^#/, ''))}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 const tr = cells => `<tr>${cells.map(c => typeof c === 'object' ? `<td class="n">${c.n}</td>` : `<td>${c}</td>`).join('')}</tr>`;
 const num = n => ({ n });
@@ -52,122 +46,6 @@ function chart(nav, bench = 'benchmark') {
     <p class="sub">Solid line: your virtual value. Dashed line: comparison ${help(bench)}.</p>`;
 }
 
-// ---------- pages ----------
-const PAGE = {
-  home(v) {
-    const next = v.state === 'COMPLETED' ? `<p>This practice run has finished. Open <a href="#lab/simulator/runs">Simulator runs</a> to start another.</p>`
-      : `<p>${v.paused ? 'New buying is paused. ' : ''}Move time forward to watch the system decide.</p><div class="row">
-        ${[['1', 'One day'], ['5', 'One week'], ['20', 'One month'], ['end', 'To the end']].map(([d, l]) => `<button class="b${d === '1' ? '' : ' alt'}" data-step="${d}">${l}</button>`).join('')}</div>`;
-    return head('Simulator overview', 'The fictional run: its virtual money, where it is, and what to do next.') + `
-      <div class="grid">${kpi('Total value', 'total_value', gbp(v.nav), 'total_value')}${kpi('Cash', 'cash', gbp(v.cash), 'cash')}
-      ${kpi('In shares', 'shares_value', gbp(v.shares), 'exposure_pct')}${kpi('Profit or loss', 'pnl', gbp(v.pnl), 'sim_pnl', cls(v.pnl))}</div>
-      <div class="card next" style="margin-top:12px"><h3 style="margin-top:0">Next step</h3>${next}</div>
-      <p class="sub" style="margin-top:12px">Safety: new buying is <b>${v.halted ? 'off for good (large fall)' : v.estop ? 'stopped' : v.paused ? 'paused' : 'allowed'}</b>. Protective stops stay on. ${help('policy')}</p>
-      ${adv() ? `<h3>Detail</h3><div class="grid">
-        ${kpi('Reserved cash', 'reserved_cash', gbp(v.reserved), 'cash')}${kpi('Share of money invested', 'exposure', v.exposurePct.toFixed(2) + '%', 'exposure_pct')}
-        ${kpi('Fall from the high', 'drawdown', v.dd * 100 > 0 ? '-' + (v.dd * 100).toFixed(2) + '%' : '0.00%', 'drawdown_pct')}
-        ${kpi('Trading costs', 'spread', gbp(v.costs.spreadSlip + v.costs.fx + v.costs.duty), 'trading_costs')}</div>
-        <h3>Latest decisions</h3>${journalTable(v.journal.filter(j => j.type !== 'NO_TRADE').slice(0, 8))}` : ''}`;
-  },
-
-  portfolio(v) {
-    const rows = v.positions.map(p => tr([esc(p.name), num(p.qty), num(gbp(p.value)), `<span class="${cls(p.pnl)}">${gbp(p.pnl)}</span>`,
-      ...(adv() ? [esc(p.market + ' · ' + p.sector), num(`${p.entry} ${p.ccy}`), num(`${p.last} ${p.ccy} (${p.asOf})`), num(`${p.stop} ${p.ccy}`), p.protection === 'PROTECTED' ? 'Protected' : 'NOT PROTECTED', num(p.held)] : [])]));
-    const bar = (label, val, lim) => `<tr><td>${label}</td><td class="n">${(val / v.nav * 100).toFixed(1)}% of ${(lim * 100)}%</td><td style="width:40%"><div class="bar-track" role="img" aria-label="${(val / v.nav * 100).toFixed(1)} percent of the ${lim * 100} percent limit"><div class="bar-fill${val / v.nav > lim ? ' over' : ''}" style="width:${Math.min(100, val / v.nav / lim * 100)}%"></div></div></td></tr>`;
-    const pend = v.orders.filter(o => o.state === 'PENDING');
-    return head('My portfolio', 'What you hold now and what is waiting to be bought or sold.') +
-      (v.positions.length ? table(['Company', '#Shares', '#Value', '#Profit or loss', ...(adv() ? ['Market and sector', '#Bought at', '#Latest price', '#Stop', 'Protection', '#Days held'] : [])], rows) : '<p class="notice">No shares held. Cash stays as cash until an idea passes every check.</p>') +
-      (pend.length ? `<h3>Waiting for the next open</h3>${table(['Order', 'Company', '#Shares', 'Note'], pend.map(o => tr([o.side === 'BUY' ? 'Buy' : 'Sell', esc(o.symbol), num(o.qty), o.side === 'BUY' ? `Up to ${o.limit}` : esc(o.reason.replaceAll('_', ' ').toLowerCase())])))}` : '') +
-      (adv() ? `<h3>Spread of money against the limits ${help('exposure')}</h3><div class="scroll"><table><tbody>
-        ${bar('Invested', v.shares, v.policy.grossMax)}${bar('UK shares', v.exposure.UK, v.policy.countryMax)}${bar('US shares', v.exposure.US, v.policy.countryMax)}
-        ${Object.entries(v.exposure.sectors).map(([s, x]) => bar(esc(s), x, v.policy.sectorMax)).join('')}</tbody></table></div>` : '');
-  },
-
-  ideas(v) {
-    const r = v.ranking;
-    if (!r) return head('Stock ideas', 'Ranked each day after the market closes.') + '<p class="notice">Move time forward once to see the first ranking.</p>';
-    const L = { momentum_trend: 'Momentum and trend', quality_growth: 'Quality and growth', value_reversion: 'Value and bounce back', technical_breakout: 'Chart breakout', predictive: 'Learned forecast' };
-    const best = x => { const e = Object.entries(x.models).filter(m => m[1] != null && m[0] !== 'predictive').sort((a, b) => b[1] - a[1])[0]; return e ? L[e[0]] : ''; };
-    const rows = r.rows.map((x, i) => tr([num(x.eligible ? i + 1 : '-'), `<button class="link" data-sel="${x.symbol}">${esc(x.name)}</button>`, esc(x.market),
-      num(x.score ?? 'n/a'), x.held ? 'Held' : x.eligible ? 'Eligible' : 'Not eligible: ' + esc(x.why.join(', ').replaceAll('_', ' ').toLowerCase()),
-      ...(adv() ? [...Object.keys(L).map(k => num(x.models[k] == null ? (k === 'predictive' ? 'off' : 'n/a') : x.models[k].toFixed(0))), num(x.pred == null ? 'n/a' : pc(x.pred * 100))] : [esc(best(x))])]));
-    const sel = r.rows.find(x => x.symbol === S.sel && x.eligible);
-    return head('Stock ideas', `Ranked on ${esc(r.date)}. Market mood: <b>${r.regime === 'risk_on' ? 'risk on' : 'risk off'}</b> ${help('regime')}`) +
-      `<p class="notice">A score is a rank among today's eligible shares ${help('rank_not_probability')}, not a chance of profit. ${how('profit_probability', 'Why no probability?')}<br>Learned forecast ${help('model_predictive')}: ${esc(fcStatus(v.model))}</p>` +
-      table(['#Rank', 'Company', 'Market', '#Score', 'Status', ...(adv() ? [...Object.values(L).map(l => '#' + l), '#Forecast gain'] : ['Strongest on'])], rows) +
-      (sel ? `<h3>${esc(sel.name)}: score ${sel.score} ${how('ensemble_score', 'Score: how calculated?', sel.symbol)} ${adv() ? how('forecast_return', 'Forecast: how calculated?', sel.symbol) : ''}</h3>${adv() ? table(['Signal', '#Rank 0 to 100'], Object.entries(sel.pct).map(([k, p]) => tr([esc(k.replaceAll('_', ' ')), num(p == null ? 'n/a' : p.toFixed(0))]))) : '<p class="sub">Choose Advanced to see all twenty signals.</p>'}`
-        : '<p class="sub">Choose a company name for its score breakdown.</p>');
-  },
-
-  performance(v) {
-    const closedTbl = v.closed.length ? table(['Company', '#Held (days)', '#Profit or loss', 'Why sold'], v.closed.map(c => tr([esc(c.symbol), num(c.exitDay - c.entryDay), `<span class="${cls(c.pnl)}">${gbp(c.pnl)}</span>`, esc(c.reason.replaceAll('_', ' ').toLowerCase())]))) : '<p class="sub">No finished trades yet.</p>';
-    return head('Performance', 'Hypothetical results on fictional prices. Never a record of real trading.') + `
-      <div class="grid">${kpi('Profit or loss', 'pnl', gbp(v.pnl), 'sim_pnl', cls(v.pnl))}
-      <div class="card kpi"><div class="label">Return ${help('pnl')}</div><div class="val ${cls(v.pnlPct)}">${pc(v.pnlPct)}</div><div class="sub">Comparison ${pc(v.benchPct)} ${help('benchmark')}</div></div>
-      ${kpi('Fall from the high', 'drawdown', '-' + (v.dd * 100).toFixed(2) + '%', 'drawdown_pct')}${kpi('Trading costs', 'spread', gbp(v.costs.spreadSlip + v.costs.fx + v.costs.duty), 'trading_costs')}</div>
-      <h3>Value over time</h3>${chart(v.navSeries)}` +
-      (adv() ? `<h3>Where the costs went</h3>${table(['Cost', '#Amount'], [tr(['Spread and slippage ' + help('slippage'), num(gbp(v.costs.spreadSlip))]), tr(['Currency fees ' + help('fx_fee'), num(gbp(v.costs.fx))]), tr(['Stamp duty ' + help('sdrt'), num(gbp(v.costs.duty))])])}<h3>Finished trades</h3>${closedTbl}` : '');
-  },
-
-  decisions(v) {
-    const list = v.journal.filter(j => (S.quiet || j.type !== 'NO_TRADE') && (!S.type || j.type === S.type));
-    return head('Decisions', 'Why the system traded, or chose not to.') + `<div class="row">
-      <label><input type="checkbox" data-quiet ${S.quiet ? 'checked' : ''}> Show quiet days</label>
-      ${adv() ? `<label>Type <select data-type><option value="">All</option>${['BUY', 'SKIP', 'EXIT', 'FILL', 'ORDER', 'INCIDENT', 'CONTROL'].map(t => `<option ${S.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}</div>` +
-      (list.length ? journalTable(list.slice(0, 150)) : '<p class="notice">Nothing yet. Move time forward from the Simulator overview.</p>');
-  },
-
-  models(v) {
-    const r = v.ranking, w = r?.weights, W = { risk_on: { momentum_trend: .35, quality_growth: .15, value_reversion: .10, technical_breakout: .25, predictive: .15 }, risk_off: { momentum_trend: .15, quality_growth: .30, value_reversion: .30, technical_breakout: .10, predictive: .15 } };
-    const M = [['momentum_trend', 'Momentum and trend', help('model_momentum'), 'Six signals on steady rises'], ['quality_growth', 'Quality and growth', help('model_quality'), 'Four signals on company strength'],
-      ['value_reversion', 'Value and bounce back', help('model_value'), 'Three value signals and recent falls'], ['technical_breakout', 'Chart breakout', help('model_technical'), 'Four chart signals'],
-      ['predictive', 'Learned forecast', help('model_predictive'), v.model?.status === 'validated' ? 'Ridge model on all 20 signals' : 'Switched off until it passes its check']];
-    return head('AI models', 'Five methods score each share. Their weights change with the market mood.') +
-      `<p class="sub">${r ? `Today: <b>${r.regime === 'risk_on' ? 'risk on' : 'risk off'}</b> ${help('regime')}` : 'Weights appear after the first day.'} ${help('weights')}</p>` +
-      table(['Method', ...(adv() ? ['Uses', '#Risk on', '#Risk off'] : []), '#Weight now'], M.map(([k, l, h, u]) => tr([esc(l) + ' ' + h, ...(adv() ? [u, num(W.risk_on[k]), num(W.risk_off[k])] : []), num(w ? w[k] : '-')]))) +
-      `<p class="notice">Learned forecast: ${esc(fcStatus(v.model))} ${help('validation')} When it is off its weight is shared among the other methods and no forecast is shown. ${help('not_reproducible')}</p>` +
-      (adv() ? `<p class="sub">Three more signals (price swings, worst fall, trading cost) describe risk and are shown with each stock but do not change its score.</p>` : '');
-  },
-
-  practice(v) {
-    const runs = S.runs || [];
-    return head('Simulator runs', 'Create fictional runs with virtual money. Nothing here can place a real order.') + `
-      <form id="new" class="card"><label for="cap">Starting balance (£) ${help('cash')}</label><div class="row">
-        ${[1000, 3000, 5000].map(c => `<button type="button" class="b alt" data-cap="${c}">£${c.toLocaleString('en-GB')}</button>`).join('')}<input id="cap" name="capital" type="number" min="500" max="100000" step="1" value="3000" inputmode="numeric"></div>
-        <label for="seed">Seed ${help('seed')}</label><input id="seed" name="seed" type="number" min="1" max="999999" value="1">
-        <label for="mode">Run type ${help('mode')}</label><select id="mode" name="mode"><option>Synthetic demo</option><option disabled>Historical replay (not built yet)</option><option disabled>Shadow forward (not built yet)</option><option disabled>Broker demo (not built yet)</option></select>
-        <label for="sc">Stress test ${help('scenario')}</label><select id="sc" name="sc"><option value="">None</option><option value="gap_down">Sudden market fall</option><option value="fx_shock">Pound strengthens</option><option value="spread_mult">Wider trading spreads</option></select>
-        <div class="row"><label for="size" style="margin:0">Size</label><input id="size" name="size" type="number" step="0.01" value="0.15"><label for="at" style="margin:0">On day</label><input id="at" name="at" type="number" min="5" max="240" value="60"></div>
-        <label for="edge">Smallest forecast gain after costs, percent ${help('min_edge')}</label><input id="edge" name="edge" type="number" step="0.1" min="-5" max="10" value="0"><p class="sub">Only applies while the learned forecast is on. The design suggests 1.5, which is untested.</p>
-        <p class="sub">Size: for a fall or pound move use 0.15 for 15 percent. For spreads use 5 for five times wider.</p>
-        <div class="row" style="margin-top:12px"><button class="b" type="submit" data-act="create">Start new run</button><button class="b alt" type="submit" data-act="fork">Fork the open run with these settings ${help('fork')}</button></div>
-        <p class="err" role="alert">${esc(S.err)}</p></form>
-      <h3>Your runs</h3>${table(['Run', '#Start', 'Seed', 'Stress test', 'State', '#Profit or loss', ''], runs.map(r => tr([`<code>${r.id}</code>${r.id === v.id ? ' (open)' : ''}`, num(gbp(r.cfg.capital * 100)), num(r.cfg.seed), esc(r.cfg.scenario?.type?.replaceAll('_', ' ') || 'none'), esc(r.state.toLowerCase()), num(`<span class="${cls(r.pnl)}">${gbp(r.pnl)}</span>`), `<button class="link" data-open="${r.id}">Open</button> <a href="/api/v1/simulations/${r.id}/export" download>Export</a>`])))}
-      <p class="sub">Run fingerprint ${help('run_hash')}: <code>${v.runHash}</code></p>` +
-      (adv() ? `<h3>Cash ledger (latest)</h3>${table(['Day', 'Type', '#Amount', '#Balance', 'Note'], v.ledger.map(e => tr([esc(e.day), esc(e.kind), num(gbp(e.pence)), num(gbp(e.balance)), esc(e.note)])))}
-        <h3>Orders (latest)</h3>${table(['Day', 'Company', 'Side', 'Type', '#Shares', 'State', 'Note'], v.orders.map(o => tr([esc(o.date), esc(o.symbol), o.side, o.type, num(o.qty), esc(o.state.toLowerCase()), esc(o.note || o.reason || '')])))}` : '');
-  },
-
-  controls(v) {
-    const p = v.policy, pos = v.positions, big = Math.max(0, ...pos.map(x => x.value)), sec = Math.max(0, ...Object.values(v.exposure.sectors));
-    const rows = [['Money invested at most', 'exposure', pc(p.grossMax * 100, 0).slice(1), v.exposurePct.toFixed(1) + '%'], ['Any single share at most', 'exposure', '12%', (big / v.nav * 100).toFixed(1) + '%'],
-      ['Risk on each new buy at most', 'stop', '0.5% of value', 'sized for every buy'], ['Open shares at most', 'policy', String(p.maxPositions), String(pos.length)], ['New buys in a day at most', 'policy', String(p.maxNewPerDay), 'checked every day'],
-      ['UK shares at most', 'exposure', '40%', (v.exposure.UK / v.nav * 100).toFixed(1) + '%'], ['US shares at most', 'exposure', '40%', (v.exposure.US / v.nav * 100).toFixed(1) + '%'], ['One sector at most', 'exposure', '25%', (sec / v.nav * 100).toFixed(1) + '%'],
-      ['One day fall that stops buying', 'daily_loss', '1.5%', 'checked every day'], ['Fall from the high that stops buying for good', 'drawdown', '7%', (v.dd * 100).toFixed(2) + '%'],
-      ['Smallest order', 'policy', '£50', 'checked every buy'], ['Borrowing and short selling', 'policy', 'Off', 'cannot be changed']];
-    const stateTxt = v.halted ? 'Off for good after a large fall.' : v.estop ? 'The simulator is stopped.' : v.paused ? 'The simulator is paused.' : 'New buying is allowed in the simulator.';
-    return head('Simulator controls', 'Pause or stop the fictional run, and the fixed limits it follows. Nothing here touches the practice account.') + `
-      <div class="card"><p><b>${stateTxt}</b> Sells and protective stops always keep working in the simulator.</p><div class="row">
-        <button class="b alt" data-ctl="pause" ${v.paused ? 'disabled' : ''}>Pause the simulator ${help('paused')}</button>
-        <button class="b alt" data-ctl="resume" ${v.paused || v.estop ? '' : 'disabled'}>Resume the simulator</button>
-        <button class="b alt" data-ctl="emergency-stop" ${v.estop ? 'disabled' : ''}>${S.confirmStop ? 'Press again to confirm' : 'Stop the simulator'} ${help('emergency')}</button></div></div>
-      <h3>Fixed limits ${help('policy')}</h3>${table(['Limit', '#Allowed', '#Now'], rows.map(r => tr([esc(r[0]) + ' ' + help(r[1]), num(r[2]), num(r[3])])))}` +
-      (adv() ? `<p class="sub">Policy version ${p.version}, fingerprint <code>${p.hash}</code>. Tightening is allowed, loosening is not.</p>
-        <h3>Readiness checks</h3>${table(['Check', 'Result'], v.checks.map(c => tr([esc(c.name), c.pass ? 'Pass' : '<b class="err">FAIL</b>'])))}
-        <h3>Safety events ${help('incident')}</h3>${v.incidents.length ? journalTable(v.incidents) : '<p class="sub">None so far.</p>'}` : '');
-  },
-};
-
 // Practice broker status. Read and repair only: the page has no button that places a new buy.
 function brokerCard() {
   const b = S.br;
@@ -181,8 +59,7 @@ function brokerCard() {
 // Do the shares exist at Trading 212 under the ticker we assume? Read only; one request to the practice broker.
 function instrumentsNote() {
   const i = S.ins, msg = S.insMsg ? `<p class="${S.insMsg.startsWith('Not') ? 'err' : 'sub'}" role="status">${esc(S.insMsg)}</p>` : '';
-  const btn = `<div class="row"><button class="b alt" data-in="check">${i?.ok ? 'Check the shares again' : 'Check the shares exist at the broker'}</button></div>`;
-  if (!i?.ok) return `<p class="sub">Share check: not done yet. It asks the practice broker for its instrument list, once, and places nothing.</p>${msg}${btn}`;
+  if (!i?.ok) return `<p class="sub">Share check: not done yet. The server runs it by itself.</p>${msg}`;
   return `<p class="${i.problems.some(p => !p.ok) ? 'err' : 'sub'}">Share check ${esc(i.checked.slice(0, 16).replace('T', ' '))}: ${i.good} of ${i.total} shares found as US stocks quoted in dollars.${i.problems.length ? ` Problems: ${i.problems.map(p => `${esc(p.symbol)} (${esc(p.issues.join(', ').replaceAll('_', ' ').toLowerCase())})`).join('; ')}.` : ''}</p>${msg}${btn}`;
 }
 
@@ -257,16 +134,6 @@ function feedSection() {
     f.rows.map(r => tr([esc(r.date), esc(r.symbol), r.side, num(usd(r.price)), num(r.bar ? usd(r.bar.o) : '-'), num(r.bar ? usd(r.bar.l) : '-'), num(r.bar ? usd(r.bar.h) : '-'), num(r.openDiffPct == null ? '-' : pc(r.openDiffPct)),
       r.status === 'pending' ? 'Waiting for the feed' : r.inRange ? 'Inside the range' : '<b class="err">OUTSIDE the range</b>']))) : '');
 }
-// The licensed second feed against Yahoo. Comparison only: nothing decides from it yet.
-function twoFeedsSection() {
-  const f = S.ff, title = `<h3>${f ? `${esc(f.firstName)} (decides prices) against ${esc(f.secondName)}` : 'Second price feed against the main one'} ${help('second_feed')}</h3>`, btn = adv() ? '<div class="row"><button class="b alt" data-sh="feeds">Recalculate now</button></div>' : '';
-  if (!f) return title + '<p class="sub">Loading the latest result.</p>' + btn;
-  if (!f.keySet && !f.covered && f.secondName === 'EODHD') return title + '<p class="sub">The server has no EODHD key set, so there is nothing to compare yet. Set EODHD_API_KEY on the server, then fetch the latest prices.</p>' + btn;
-  const line = `${f.covered} of ${f.shares} shares in the second feed; ${f.days} shared days compared. Average gap in the close ${f.meanClosePct == null ? '-' : f.meanClosePct.toFixed(3)} percent, typical day ${f.medianClosePct == null ? '-' : f.medianClosePct.toFixed(3)} ${f.meanAdjustedClosePct == null ? '' : `(adjusted for dividends: ${f.meanAdjustedClosePct.toFixed(3)})`}. ${f.bigGaps} close${f.bigGaps === 1 ? '' : 's'} more than ${f.disagreePct} percent apart. Opens: average gap ${f.meanOpenPct == null ? '-' : f.meanOpenPct.toFixed(3)}, ${f.bigOpenGaps} over the limit. Highs ${f.meanHighPct == null ? '-' : f.meanHighPct.toFixed(3)}, lows ${f.meanLowPct == null ? '-' : f.meanLowPct.toFixed(3)}. Days missing at ${f.secondName}: ${f.missingAtSecond}; at ${f.firstName}: ${f.missingAtFirst}.`;
-  const worst = f.worst?.length ? `<p class="sub">Largest gaps: ${esc(f.worst.slice(0, 6).map(w => `${w.symbol} ${w.date} ${pc(w.diffPct)}`).join('; '))}.</p>` : '';
-  return title + `<p class="${f.bigGaps || f.bigOpenGaps ? 'err' : 'sub'}">${esc(line)}</p>` + worst + btn + (adv() ? table(['Share', '#Days', '#Average gap', '#Gaps over limit', '#Missing at second', '#Missing at main', 'Note'],
-    f.rows.map(r => tr([esc(r.symbol), num(r.days), num(r.meanClosePct == null ? '-' : r.meanClosePct.toFixed(3) + '%'), num(r.bigGaps ?? '-'), num(r.missingAtSecond ?? '-'), num(r.missingAtFirst ?? '-'), esc(r.issue ?? '')]))) : '');
-}
 function realPage(sh, part = 'paper') {
   const msg = S.shMsg ? `<p class="${S.shMsg.startsWith('Refused') ? 'err' : 'sub'}" role="status">${esc(S.shMsg)}</p>` : '';
   const upd = label => `<div class="row"><button class="b" data-sh="update">${label}</button></div>${msg}${autoNote(sh)}`;
@@ -280,7 +147,7 @@ function realPage(sh, part = 'paper') {
   const provenance = `<h3>Where the prices came from</h3>${table(['Symbol', 'Latest session', 'Fetched', 'Fingerprint'], sh.provenance.map(p => tr([esc(p.symbol), esc(p.asof), esc(p.fetched.slice(0, 16).replace('T', ' ')), `<code>${p.sha}</code>`])))}
       <p class="sub">Prices: ${esc(sh.source)}. Accounts: ${esc(sh.accounts.source)}, fetched ${esc((sh.accounts.fetched || 'never').slice(0, 10))}. ${sh.sessions} sessions from ${sh.firstDate}. Assumed spread 4 basis points, not measured. Fixed history: if a stored price is later revised, the run stops instead of changing past decisions.</p>`;
   if (part === 'research') return head('Research', 'Does the scoring predict anything, where the data came from, and the reset.') +
-    `<p class="notice">${esc(MOOD[sh.regime] || '')} ${accountsNote(sh.accounts)}<br>Learned forecast ${help('model_predictive')}: ${esc(fcStatus(sh.model))}</p>` + researchSummary(sh) + `<details${a ? ' open' : ''}><summary><b>The detail behind these</b></summary>` + signalSection(a) + councilSection(a) + leftOutSection(a, sh) + longSection(a) + twoFeedsSection() + feedSection() + '</details>' +
+    `<p class="notice">${esc(MOOD[sh.regime] || '')} ${accountsNote(sh.accounts)}<br>Learned forecast ${help('model_predictive')}: ${esc(fcStatus(sh.model))}</p>` + researchSummary(sh) + `<details${a ? ' open' : ''}><summary><b>The detail behind these</b></summary>` + signalSection(a) + councilSection(a) + leftOutSection(a, sh) + longSection(a) + feedSection() + '</details>' +
     (a ? `${provenance}<h3>Readiness checks</h3>${table(['Check', 'Result'], sh.checks.map(c => tr([esc(c.name), c.pass ? 'Pass' : '<b class="err">FAIL</b>'])))}<h3>Start again</h3>${resetRow()}`
       : '<p class="sub">Choose Advanced to see the data sources, the readiness checks and the reset.</p>');
   return head('Paper run', `Latest finished session ${sh.asOf}. Real prices, pretend money, no orders. ${help('real_prices')}`) + upd('Fetch the latest prices') +
@@ -386,7 +253,7 @@ function journalTable(list) {
     ...(a ? [esc(j.codes.join(', ')), `<code>${j.inputHash}</code>`] : [])])));
 }
 
-// ---------- Today, Go-live checklist, Live, Settings ----------
+// ---------- Home, Go-live checklist, Settings ----------
 const when = iso => { try { return new Date(iso).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC'; } catch { return ''; } };
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const allowedRows = p => [['Money invested at most', 'exposure', pc(p.grossMax * 100, 0).slice(1)], ['Any single share at most', 'exposure', '12%'], ['Risk on each new buy at most', 'stop', '0.5% of value'],
@@ -395,7 +262,7 @@ const allowedRows = p => [['Money invested at most', 'exposure', pc(p.grossMax *
 
 // One screen to answer: is everything healthy, what is switched on, how is the paper run doing, what is held, what happens next, what just happened.
 function todayPage() {
-  if (!S.ready) return head('Today', 'Practice and pretend money only. Live is locked.') + '<p class="notice" role="status">Checking everything. This takes a moment.</p>';
+  if (!S.ready) return head('Home', 'Practice and pretend money only.') + '<p class="notice" role="status">Checking everything. This takes a moment.</p>';
   const b = S.br, u = S.au, sh = S.sh, i = S.ins, g = S.gl, issues = [];
   if (b?.unknown?.length) issues.push([`${plural(b.unknown.length, 'practice order')} with an unknown result.`, '#lab/practice']);
   for (const x of b?.unprotected ?? []) issues.push([`${x.ticker} is held without a full protective stop.`, '#lab/practice']);
@@ -407,7 +274,7 @@ function todayPage() {
   const cert = new Set(b?.certified ?? []), bad = i?.ok ? i.problems.filter(p => !p.ok && cert.has(p.symbol)) : []; // a failed check only matters for a share that can actually be traded; the others are listed on the practice account screen
   if (bad.length) issues.push([`${plural(bad.length, 'certified share')} failed the instrument check: ${bad.map(p => p.symbol).join(', ')}.`, '#lab/practice']);
   const health = issues.length ? `<div class="card" style="border-color:var(--bad)"><h3 class="err" style="margin-top:0">Needs attention</h3>${issues.map(([t, h]) => `<p style="margin:4px 0"><a href="${h}">${esc(t)}</a></p>`).join('')}</div>`
-    : '<div class="card next"><h3 style="margin-top:0">Everything is healthy</h3><p class="sub" style="margin:0">No halts, no unknown orders, every share held has a stop, and the daily fetch is fine.</p></div>';
+    : '';
   const sw = (label, state, link) => tr([`<a href="${link}">${label}</a>`, state]);
   const fetchOn = sh?.auto?.enabled, autoOn = u?.allowed && u.enabled;
   // Which feed decides prices, and whether the last fetch left every series up to date.
@@ -417,14 +284,21 @@ function todayPage() {
     sw('Automatic practice orders', u?.allowed ? `<span class="pill ${autoOn ? 'buy' : ''}">${autoOn ? 'On' : 'Off'}</span>` : '<span class="pill">Not permitted here</span>', '#lab/practice'),
     sw('Price feed', feedState, '#lab/research'),
     sw('Daily price fetch', `<span class="pill ${fetchOn ? 'buy' : ''}">${fetchOn ? 'Every day at ' + esc(sh.auto.at) + ' UTC' : 'Off'}</span>`, '#lab/paper'),
-    sw('Phone alerts', `<span class="pill ${S.al?.enabled ? 'buy' : ''}">${S.al?.enabled ? 'On' : 'Off'}</span>`, '#settings'),
-    sw('Live (real money)', `<span class="pill exit">Locked</span> ${g ? `${g.met} of ${g.total} checklist items met` : ''}`, '#live')]);
-  const c = sh?.compare, paper = sh?.exists ? `<div class="grid"><div class="card kpi"><div class="label">Pretend portfolio</div><div class="val">${gbp(sh.nav)}</div></div>
-    <div class="card kpi"><div class="label">Against holding everything</div><div class="val ${cls(c?.diffPct)}">${c ? pc(c.diffPct) : '-'}</div></div>
-    <div class="card kpi"><div class="label">Sessions so far</div><div class="val">${c ? c.days : 0}</div></div></div>${c && c.days < 20 ? '<p class="sub">Too few sessions to say anything yet. Judge it over months.</p>' : ''}<p><a href="#lab/paper">Open the paper run</a></p>`
-    : '<p class="sub">Not started. <a href="#lab/paper">Start the paper run</a>.</p>';
-  return head('Today', 'Practice and pretend money only. Live is locked.') + `<div class="card"${practiceHeadline().bad ? ' style="border-color:var(--bad)"' : ''}><p style="margin:0"><b>Practice trading:</b> ${practiceHeadline().html ? practiceHeadline().text : esc(practiceHeadline().text)} <a href="#lab/practice">Open</a></p></div>` + health + `<h3>What is switched on</h3>${switches}<h3>Paper run on real prices</h3>${paper}
-    ${holdingsTable()}${recentActivity(6)}`;
+    sw('Phone alerts', `<span class="pill ${S.al?.enabled ? 'buy' : ''}">${S.al?.enabled ? 'On' : 'Off'}</span>`, '#settings')]);
+  const hl = practiceHeadline();
+  return head('Home', 'Practice and pretend money only.') + `<div class="card"${hl.bad ? ' style="border-color:var(--bad)"' : ''}><p style="margin:0"><b>Practice trading:</b> ${hl.html ? hl.text : esc(hl.text)} <a href="#lab/practice">Open</a></p></div>`
+    + health + scorecard(sh) + holdingsTable() + recentActivity(6) + (adv() ? `<h3>What is switched on</h3>${switches}` : '');
+}
+
+// The first aim in one place: are the picks doing better than simply holding the same shares?
+function scorecard(sh) {
+  const title = '<h3>Are the picks beating just holding?</h3>';
+  if (!sh?.exists) return title + '<p class="sub">The paper run has not started. <a href="#lab/paper">Start it</a>.</p>';
+  const all = sh.compare, five = (sh.navSeries ?? []).slice(-6), move = k => (five.at(-1)[k] / five[0][k] - 1) * 100;
+  const row = (label, paper, bench) => tr([label, num(pc(paper)), num(pc(bench)), num(`<span class="${cls(paper - bench)}">${pc(paper - bench)}</span>`)]);
+  if (!all || five.length < 2) return title + '<p class="sub">Not enough sessions yet.</p>';
+  return title + table(['Period', '#The picks', '#Just holding', '#Difference'], [row('Last 5 sessions', move(1), move(2)), row(`All ${all.days} sessions`, all.paperPct, all.benchPct)])
+    + `<p class="sub">${all.days < 60 ? 'Fewer than 60 sessions, so too early to judge. ' : ''}<a href="#lab/paper">Open the paper run</a></p>`;
 }
 
 // The go-live checklist: measured evidence plus the owner's own statements. Passing it unlocks a next step, never a real order.
@@ -439,20 +313,8 @@ function checklistPage() {
     <p class="sub">The thresholds are fixed in the code, in plain sight, so they cannot quietly move to fit a result.</p>`;
 }
 
-// Live: real money. Deliberately a locked door, with the design of what will sit behind it. There is no real-money code in this app.
-function livePage() {
-  const g = S.gl, plan = [['Today\'s plan', 'What the engine proposes, one order at a time. You approve or skip each one from your phone.'], ['Orders and fills', 'What the broker says happened, checked against our own records every few minutes.'],
-    ['Limits and stop', 'Daily loss cap, position caps and its own Stop all trading button, in a different colour.'], ['Audit journal', 'Every decision with its reasons and input fingerprints, kept unchanged.']];
-  return head('Live', 'Real money. Locked.') + `<div class="card live"><h3 style="margin-top:0">Live is locked</h3>
-    <p>${g ? `<b>${g.met} of ${g.total}</b> go-live checklist items are met.` : 'Checking the go-live checklist.'} <a href="#lab/checklist">See what is missing</a>.</p>
-    <p class="sub" style="margin:0">Even with every item met, nothing here can place a real order. No real-money code exists in this app, on purpose. Live is meant to be a separate deployment with its own address, sign-in and keys, so the two can never be mistaken for each other.</p></div>
-    <h3>What Live will contain <span class="pill">planned, not built</span></h3>${plan.map(([t, d]) => `<div class="card gate"><p style="margin:0"><b>${t}</b></p><p class="sub" style="margin:2px 0 0">${d}</p></div>`).join('')}
-    <h3>How it will start</h3><div class="card"><p style="margin-top:0">Propose and approve, with tiny limits. The engine proposes each order and you approve it on your phone. Fully automatic comes only after a long clean record, and always with caps.</p>
-    <p class="sub" style="margin-bottom:0">The same engine, the same safety rules and the same alerts as the Lab, so what you watched in practice is what runs.</p></div>`;
-}
-
 function settingsPage() {
-  const p = S.v?.policy;
+  const p = S.policy;
   return head('Settings', 'Sign in, the stop button, alerts and the fixed limits that always apply.') + '<h3>Signed in</h3>' +
     (S.auth?.required ? '<div class="card"><p style="margin-top:0">Password and authenticator code sign-in is on.</p><div class="row"><button class="b alt" id="signout2">Sign out</button></div></div>' : '<p class="sub">Sign-in is not switched on here (local use).</p>') +
     `<h3>Backup</h3><div class="card"><p style="margin-top:0">The paper run, prices, sealed council opinions and practice records live in one file on the server. A copy is kept there each day after the price fetch (the last seven). Download one now and keep it somewhere else too, in case the server's disk is ever lost. It holds no sign-in data.</p><div class="row"><a class="b alt" style="display:inline-block;text-decoration:none" href="/api/v1/backup" download>Download a backup</a></div></div>` +
@@ -463,15 +325,14 @@ function settingsPage() {
 function certCard() {
   const c = S.ct; if (!c?.available) return '';
   const active = ['ARMED', 'ENTRY', 'EXIT'].includes(c.state), ready = c.candidates?.length ?? 0;
-  const word = { IDLE: 'Not armed.', ARMED: 'Armed. At the next US session, once a fresh price is available (from 15:15 UK time on a weekday in winter, an hour earlier in summer), it buys one share on the practice account, checks the stop, sells it and checks the account is flat, then moves to the next share in the list.', ENTRY: `Running on ${c.ticker}: waiting for the practice buy to fill.`, EXIT: `Running on ${c.ticker}: selling the share.`, PASSED: 'Finished.', FAILED: 'Finished.', CANCELLED: 'Cancelled.', EXPIRED: 'Dropped after three days.' }[c.state] ?? c.state;
+  const word = { IDLE: 'Waiting.', ARMED: 'Armed. At the next US session, once a fresh price is available (from 15:15 UK time on a weekday in winter, an hour earlier in summer), it buys one share on the practice account, checks the stop, sells it and checks the account is flat, then moves to the next share in the list.', ENTRY: `Running on ${c.ticker}: waiting for the practice buy to fill.`, EXIT: `Running on ${c.ticker}: selling the share.`, PASSED: 'Finished.', FAILED: 'Finished.', CANCELLED: 'Cancelled.', EXPIRED: 'Dropped after three days.' }[c.state] ?? c.state;
   const code = S.auth?.required ? '<input id="ctcode" inputmode="numeric" autocomplete="one-time-code" size="10" placeholder="Fresh code" aria-label="Fresh code from your authenticator app">' : '';
-  const count = '<label class="sub">Shares to test <input id="ctcount" type="number" min="1" max="20" value="10" style="width:4em" aria-label="How many shares to test, one to twenty"></label>';
-  const btn = c.state === 'ARMED' ? '<button class="b alt" data-ct="cancel">Cancel</button>' : active ? '' : ready ? `${count} ${code}<button class="b" data-ct="arm">Test the next shares</button>` : '<span class="sub">Nothing is ready to test yet: run the share check above first.</span>';
+  const btn = c.state === 'ARMED' ? '<button class="b alt" data-ct="cancel">Cancel</button>' : '';
   const queue = c.queue?.length ? table(['Share', 'Result', 'Note'], c.queue.map(x => tr([esc(x.ticker), esc(x.status.toLowerCase()), esc(x.note ?? '')]))) : '';
   const log = c.log?.length ? `<ul class="sub">${c.log.slice(-6).map(l => `<li>${esc(l.at.slice(11, 19))} UTC, ${esc(l.text)}</li>`).join('')}</ul>` : '';
   const auto = `<p class="${c.auto ? 'notice' : 'sub'}"><b>Automatic certification is ${c.auto ? 'on' : 'paused'}.</b> ${c.auto ? 'Each weekday in the US window it queues the next shares, tests them one at a time, and certifies each one that passes for practice trading. A share that fails twice is left alone. The go live checklist is not affected.' : 'Nothing is queued by itself.'} ${c.certified} share${c.certified === 1 ? ' has' : 's have'} been certified this way.</p><div class="row">${c.auto ? '<button class="b alt" data-ct="auto" data-on="0">Pause automatic certification</button>' : `${code} <button class="b" data-ct="auto" data-on="1">Turn automatic certification on</button>`}</div>`;
   const pass = false && c.certifyLine ? `<p class="notice">To certify the shares that passed, set <code>T212_CERTIFIED</code> on the server to include <code>${esc(c.certifyLine)}</code> and restart it.</p>` : '';
-  return '<h3>Practice fill tests, run by the server</h3>' + `<div class="card"><p style="margin-top:0"><b>${esc(word)}</b> ${c.note && !active ? esc(c.note) : ''}</p><p class="sub">Practice money only, one share each, up to twenty in a row from one fresh code. ${ready} share${ready === 1 ? '' : 's'} ready to test. A pass certifies the share for practice trading.</p>${auto}${queue}${log}${pass}<div class="row">${btn}</div></div>`;
+  return '<h3>Practice fill tests, run by the server</h3>' + `<div class="card"><p style="margin-top:0"><b>${esc(word)}</b> ${c.note && !active ? esc(c.note) : ''}</p><p class="sub">Practice money only, one share each, run by the server itself. ${ready} share${ready === 1 ? '' : 's'} waiting to be tested. A pass certifies the share for practice trading.</p>${auto}${queue}${log}${pass}<div class="row">${btn}</div></div>`;
 }
 function maybeLoadCt() {
   const busy = S.ct && ['ARMED', 'ENTRY', 'EXIT'].includes(S.ct.state);
@@ -484,7 +345,7 @@ function practicePage() {
     + `<details class="card" id="setup" ${S.setupOpen ? 'open' : ''}><summary><b>Setup and certification</b> <span class="sub">shares certified, share check, fill tests, automatic order limits</span></summary>${stopAllNote()}${brokerCard()}${autoCard()}${certCard()}</details>`;
 }
 
-// Practice trading in one place: is it running, what is held, what just happened. Used by the Practice page and by Today.
+// Practice trading in one place: is it running, what is held, what just happened. Used by the Practice page and by Home.
 function practiceHeadline() {
   const b = S.br, u = S.au, nw = u?.nextWindow;
   if (!b?.configured) return { bad: false, text: 'Not connected to the practice broker.' };
@@ -522,38 +383,32 @@ function stopText(j) {
   return ['Stopped.', j.autoWasOn ? 'Automatic orders are off.' : 'Automatic orders were already off.', 'New buying is blocked.',
     j.cancelled.length ? `${j.cancelled.length} waiting buy order${j.cancelled.length === 1 ? '' : 's'} cancelled (${j.cancelled.join(', ')}).` : 'No buy orders were waiting.',
     j.failed.length ? `Could not cancel: ${j.failed.join(', ')}. Check the Practice account page.` : '', 'Protective stops were not touched.',
-    'To resume: Lab, Practice account, Resume after checks (fresh code), then start automatic orders again.'].filter(Boolean).join(' ');
+    'To resume: Detail, Practice account, Resume after checks (fresh code), then start automatic orders again.'].filter(Boolean).join(' ');
 }
 
-// ---------- shell: four areas, sections inside the Lab ----------
+// ---------- shell: three areas, sections inside Detail ----------
 const chips = (items, cur, href, label) => `<nav class="chips" aria-label="${label}">${items.map(([id, l]) => `<a href="${href(id)}" ${id === cur ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
-const SIMPAGE = { overview: 'home', portfolio: 'portfolio', ideas: 'ideas', performance: 'performance', decisions: 'decisions', models: 'models', runs: 'practice', controls: 'controls' };
-function banner(w, v) {
-  const sim = `<span>SIMULATED ${help('simulated')}</span><span>Fictional prices, virtual money, no real orders</span>` + (v ? `<span>Run ${v.id} · ${v.state.toLowerCase()} · day ${v.day} of ${v.days} · ${v.date}</span>` : '');
-  if (w.area === 'live') return ['live', '<span>LIVE</span><span>Locked. No real-money code exists in this app.</span>'];
-  if (w.area === 'lab' && ['paper', 'research'].includes(w.sec)) return ['real', `<span>REAL PRICES ${help('real_prices')}</span><span>Pretend money only: no orders are sent anywhere</span>` + (S.sh?.exists ? `<span>Latest session ${S.sh.asOf}</span>` : '')];
+function banner(w) {
+  if (w.area === 'lab' && ['paper', 'research'].includes(w.sec)) return ['real', `<span>REAL PRICES ${help('real_prices')}</span><span>Pretend money. No orders are sent from these screens.</span>`];
   if (w.area === 'lab' && w.sec === 'practice') return ['practice', `<span>PRACTICE ACCOUNT ${help('practice_account')}</span><span>Trading 212 practice money only. Nothing here touches real money.</span>`];
-  if (w.area === 'lab' && w.sec === 'simulator') return ['', sim];
-  if (w.area === 'lab') return ['neutral', '<span>GO-LIVE CHECKLIST</span><span>Evidence before real money. Nothing here places an order.</span>'];
-  return ['neutral', w.area === 'today' ? '<span>TODAY</span><span>Practice and pretend money only. Live is locked.</span>' : '<span>SETTINGS</span><span>Shared by every area</span>'];
+  return ['neutral', `<span>PRACTICE ONLY</span><span>Practice and pretend money. No real-money code exists in this app.</span>`];
 }
 function render() {
   const h0 = location.hash.slice(1); if (LEGACY[h0]) history.replaceState(null, '', '#' + LEGACY[h0]); // old bookmarks land in the right place
-  const v = S.v, w = where(); if (w.area === 'lab') S.lastLab = hrefOf(w);
-  const [bc, bh] = banner(w, v); $('#banner').className = bc; $('#banner').innerHTML = bh;
+  const w = where(); if (w.area === 'lab') S.lastLab = hrefOf(w);
+  const [bc, bh] = banner(w); $('#banner').className = bc; $('#banner').innerHTML = bh;
   const bad = S.sh?.auto?.last; if (bad && !bad.ok) $('#banner').insertAdjacentHTML('beforeend', '<span><a href="#lab/paper">The daily real price fetch failed. See the paper run.</a></span>');
   $('#stopall').textContent = S.confirmAll ? 'Press again to stop everything' : 'Stop all trading';
   $('#stopmsg').hidden = !S.stopMsg; $('#stopmsg').innerHTML = S.stopMsg ? esc(S.stopMsg) + ' <button type="button" class="link" id="stopmsgx">Dismiss</button>' : '';
-  $('#nav').innerHTML = AREAS.map(([id, l]) => `<a href="${id === 'lab' ? S.lastLab || '#lab' : '#' + id}" ${id === w.area ? 'aria-current="page"' : ''}>${l}${id === 'live' && !S.gl?.ready ? ' <span class="lock">locked</span>' : ''}</a>`).join('');
+  $('#nav').innerHTML = AREAS.map(([id, l]) => `<a href="${id === 'lab' ? S.lastLab || '#lab' : '#' + id}" ${id === w.area ? 'aria-current="page"' : ''}>${l}</a>`).join('');
   document.querySelectorAll('[data-level]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.level === S.level)));
   let body;
-  if (w.area === 'today') body = todayPage(); else if (w.area === 'live') body = livePage(); else if (w.area === 'settings') body = settingsPage();
-  else body = chips(LAB, w.sec, id => '#lab/' + id, 'Lab sections') + (w.sec === 'paper' ? realPage(S.sh, 'paper') : w.sec === 'research' ? realPage(S.sh, 'research') : w.sec === 'practice' ? practicePage() : w.sec === 'checklist' ? checklistPage()
-    : chips(SIM, w.sub, id => '#lab/simulator/' + id, 'Simulator pages') + (v ? PAGE[SIMPAGE[w.sub]](v) : '<p>Loading...</p>'));
+  if (w.area === 'today') body = todayPage(); else if (w.area === 'settings') body = settingsPage();
+  else body = chips(LAB, w.sec, id => '#lab/' + id, 'Detail sections') + (w.sec === 'paper' ? realPage(S.sh, 'paper') : w.sec === 'research' ? realPage(S.sh, 'research') : w.sec === 'checklist' ? checklistPage() : practicePage());
   $('#main').innerHTML = body;
   $('#setup')?.addEventListener('toggle', e => { S.setupOpen = e.target.open; });
   document.title = `${AREAS.find(a => a[0] === w.area)[1]}${w.sec ? ' · ' + LAB.find(s => s[0] === w.sec)[1] : ''} | Stock Explorer AI`;
-  if (w.area === 'today' || w.area === 'live' || w.sec === 'checklist') maybeLoadGo();
+  if (w.area === 'today' || w.sec === 'checklist') maybeLoadGo();
   if (w.sec === 'research') { maybeLoadFc(); maybeLoadLh(); maybeLoadResearch(); }
   if (w.sec === 'practice') maybeLoadCt();
   if (S.focus) { document.querySelector(S.focus)?.focus(); S.focus = null; }
@@ -575,9 +430,6 @@ function maybeLoadGo() {
   if (S.glBusy || (S.gl && Date.now() - S.glAt < 60000)) return;
   S.glBusy = true; api('GET', '/api/v1/golive').then(g => { S.gl = g; }, () => {}).finally(() => { S.glBusy = false; S.glAt = Date.now(); render(); });
 }
-async function refreshRuns() { S.runs = await api('GET', '/api/v1/simulations'); }
-async function setRun(v) { S.v = v; store.set('run', v.id); await refreshRuns(); render(); }
-// While a button's request is running: a moving bar, a pointer that says wait, a spoken status, and a second message if it drags on. A class on the body survives every redraw.
 function working(on) {
   let w = $('#working'); if (!w) { w = document.createElement('div'); w.id = 'working'; w.setAttribute('role', 'status'); document.body.append(w); }
   document.body.classList.toggle('busy', on); clearTimeout(S.workT);
@@ -602,17 +454,6 @@ document.addEventListener('focusin', e => { const b = e.target.closest?.('.help'
 document.addEventListener('keydown', e => { if (e.key === 'Escape') hidePop(); });
 addEventListener('scroll', hidePop, { passive: true });
 
-async function openMetric(id, sym) {
-  const d = $('#dlg'), x = await api('GET', `/api/v1/metrics/${id}/explanation?run=${S.v.id}${sym ? '&symbol=' + sym : ''}`);
-  d.innerHTML = `<p><span class="pill" style="color:var(--sim);border-color:var(--sim)">SIMULATED · ${esc(x.mode || '')}</span></p><h2 id="dlgTitle">${esc(id.replaceAll('_', ' '))}</h2>` +
-    (x.evidenceStatus === 'reproducible' ? `<p class="val" style="font-size:28px;font-weight:700;margin:0">${esc(x.output)}</p><dl><dt>Formula</dt><dd>${esc(x.formula)}</dd>
-      ${x.inputs.map(i => `<dt>${esc(i.name)}</dt><dd>${esc(i.value)}</dd>`).join('')}<dt>Rounding</dt><dd>${esc(x.rounding)}</dd><dt>As of</dt><dd>${esc(x.asOf)}</dd>
-      <dt>Source</dt><dd>${esc(x.provenance.source)}, data ${esc(x.provenance.dataset)}, safety rules ${esc(x.provenance.policyHash)}</dd><dt>Calculation</dt><dd><code>${esc(x.calculationId)}</code> version ${esc(x.formulaVersion)}</dd></dl>`
-      : `<div class="notice"><b>${x.evidenceStatus === 'unavailable' ? 'Unavailable' : 'Not reproducible'}.</b> ${esc(x.note || '')}<br>No number is shown rather than an invented one.</div>`) +
-    `<p class="sub">${(x.caveats || []).map(esc).join(' ')}</p><button class="b" id="dlgClose">Close</button>`;
-  d.showModal(); $('#dlgClose').focus();
-}
-
 document.addEventListener('click', e => {
   const t = e.target, q = s => t.closest?.(s);
   let el;
@@ -620,15 +461,9 @@ document.addEventListener('click', e => {
   if (pinned) hidePop();
   if (t.id === 'dlgClose') return $('#dlg').close();
   if (el = q('[data-level]')) { S.level = el.dataset.level; store.set('level', S.level); S.focus = `[data-level="${S.level}"]`; return render(); }
-  if (el = q('[data-metric]')) return act(() => openMetric(el.dataset.metric, el.dataset.symbol));
-  if (el = q('[data-sel]')) { S.sel = el.dataset.sel; S.focus = `[data-sel="${S.sel}"]`; return render(); }
-  if (el = q('[data-step]')) return act(async () => setRun(await api('POST', `/api/v1/simulations/${S.v.id}/step`, { days: el.dataset.step === 'end' ? 'end' : +el.dataset.step })), `[data-step="${el.dataset.step}"]`);
-  if (el = q('[data-cap]')) { $('#cap').value = el.dataset.cap; return; }
-  if (el = q('[data-open]')) return act(async () => setRun(await api('GET', `/api/v1/simulations/${el.dataset.open}`)));
   if (el = q('[data-sh]')) {
     const what = el.dataset.sh;
     if (what === 'long') return act(async () => { S.lh = await api('POST', '/api/v1/research/long'); S.lhAt = Date.now(); setTimeout(render, 4500); }, '[data-sh="long"]');
-    if (what === 'feeds') return act(async () => { S.ff = await api('GET', '/api/v1/shadow/feeds'); }, '[data-sh="feeds"]');
     if (what === 'council') return act(async () => { S.co = await api('GET', '/api/v1/shadow/council'); S.cf = await api('GET', '/api/v1/shadow/council/forward'); }, '[data-sh="council"]');
     if (what === 'check') return act(async () => { S.sc = await api('GET', '/api/v1/shadow/signal-check'); }, '[data-sh="check"]');
     if (what === 'reset' && !S.confirmReset) { S.confirmReset = true; S.focus = '[data-sh="reset"]'; return render(); } // inline confirm: native dialogs hang preview testing
@@ -656,31 +491,16 @@ document.addEventListener('click', e => {
   }
   if (el = q('[data-gl]')) return act(async () => { await api('POST', '/api/v1/golive/attest', { item: el.dataset.gl, on: el.dataset.on === 'true' }); S.gl = await api('GET', '/api/v1/golive'); S.glAt = Date.now(); }, `[data-gl="${el.dataset.gl}"]`);
   if (t.id === 'signout' || t.id === 'signout2') return api('POST', '/api/v1/auth/logout', {}).finally(() => { location.href = '/login.html'; });
-  if (el = q('[data-in]')) return act(async () => { const r = await api('POST', '/api/v1/instruments/check', {}); S.insMsg = r.ok ? '' : `Not checked: ${r.reason}. ${r.note || ''}`; if (r.ok) S.ins = r; }, '[data-in="check"]');
   if (el = q('[data-al]')) return act(async () => { const r = await api('POST', '/api/v1/alerts/test', {}); S.alMsg = r.sent ? 'Sent. Check your phone.' : `Not sent: ${r.reason}. Check the topic and that the phone app is subscribed.`; S.al = await api('GET', '/api/v1/alerts'); }, '[data-al="test"]');
   if (el = q('[data-au]')) return act(async () => { S.au = await api('POST', `/api/v1/auto/${el.dataset.au}`, { code: $('#aucode')?.value ?? '' }); }, `[data-au="${el.dataset.au}"]`);
   if (el = q('[data-ct]')) return act(async () => { S.ct = await api('POST', `/api/v1/certtest/${el.dataset.ct}`, { code: $('#ctcode')?.value ?? '', count: +($('#ctcount')?.value) || 3, on: el.dataset.on === '1' }); S.ctAt = Date.now(); }, '[data-ct]');
   if (el = q('[data-br]')) return act(async () => { const r = await api('POST', `/api/v1/broker/${el.dataset.br}`, { code: $('#brcode')?.value ?? '' }); S.br = r; S.err = r.cleared === false ? 'Not resumed: something is still uncovered, unknown or mismatched.' : ''; }, `[data-br="${el.dataset.br}"]`);
-  if (el = q('[data-ctl]')) {
-    const c = el.dataset.ctl;
-    if (c === 'emergency-stop' && !S.confirmStop) { S.confirmStop = true; S.focus = '[data-ctl="emergency-stop"]'; return render(); } // inline confirm: native dialogs hang preview testing
-    S.confirmStop = false;
-    return act(async () => setRun(await api('POST', `/api/v1/simulations/${S.v.id}/${c}`, {})), `[data-ctl="${c}"]`);
-  }
+
 });
-document.addEventListener('change', e => {
-  if (e.target.matches('[data-quiet]')) { S.quiet = e.target.checked; S.focus = '[data-quiet]'; render(); }
-  if (e.target.matches('[data-type]')) { S.type = e.target.value; S.focus = '[data-type]'; render(); }
-});
-document.addEventListener('submit', e => {
-  e.preventDefault();
-  const f = e.target, a = e.submitter?.dataset.act, d = Object.fromEntries(new FormData(f));
-  const body = { mode: 'SYNTHETIC_DEMO', capital: +d.capital, seed: +d.seed, scenario: d.sc ? { type: d.sc, size: +d.size, atDay: +d.at } : null, minEdgePct: +d.edge };
-  act(async () => { await setRun(await api('POST', a === 'fork' ? `/api/v1/simulations/${S.v.id}/fork` : '/api/v1/simulations', body)); location.hash = 'home'; });
-});
+document.addEventListener('submit', e => e.preventDefault());
 addEventListener('hashchange', () => { hidePop(); render(); $('#main').focus(); });
 
-api('GET', '/api/v1/version').then(v => { $('#ver').textContent = `Version ${v.version}${v.deployment ? ` (deployment ${v.deployment})` : ''}, started ${v.startedAt.slice(0, 16).replace('T', ' ')} UTC`; }, () => {});
+api('GET', '/api/v1/version').then(v => { S.policy = v.policy; $('#ver').textContent = `Version ${v.version}${v.deployment ? ` (deployment ${v.deployment})` : ''}, started ${v.startedAt.slice(0, 16).replace('T', ' ')} UTC`; }, () => {});
 (async function init() {
   render();
   S.G = (await api('GET', '/api/v1/glossary')).terms;
@@ -690,9 +510,4 @@ api('GET', '/api/v1/version').then(v => { $('#ver').textContent = `Version ${v.v
   const get = u => api('GET', u).catch(() => null);
   [S.br, S.au, S.al, S.ins, S.sh, S.fc, S.ct, S.ex] = await Promise.all(['/api/v1/broker', '/api/v1/auto', '/api/v1/alerts', '/api/v1/instruments', '/api/v1/shadow', '/api/v1/feedcheck', '/api/v1/certtest', '/api/v1/execcheck'].map(get));
   S.ready = true; render();
-  // The fictional simulator loads after, because only the Lab's Simulator section needs it and its runs are slower to open.
-  await refreshRuns();
-  const saved = store.get('run'), pick = S.runs.find(r => r.id === saved) || S.runs[0];
-  S.v = pick ? await api('GET', `/api/v1/simulations/${pick.id}`) : await api('POST', '/api/v1/simulations', { mode: 'SYNTHETIC_DEMO', capital: 3000, seed: 1 });
-  store.set('run', S.v.id); await refreshRuns(); render();
 })();

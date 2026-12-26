@@ -204,7 +204,7 @@ function eodhd(end, split) { // split: a further split { sym, date, factor } the
   };
 }
 
-test('with PRICE_SOURCE eodhd the licensed feed decides prices (split adjusted), Yahoo is only the cross check, and the run is a different run', async () => {
+test('with PRICE_SOURCE eodhd the licensed feed decides prices (split adjusted), Yahoo is not fetched, and the run is a different run', async () => {
   const db = rig(), was = process.env.PRICE_SOURCE; process.env.PRICE_SOURCE = 'eodhd';
   try {
     assert.equal((await S.update(db, { eodhdFetch: eodhd('2026-10-30'), fetchImpl: yahoo('2026-10-30'), now: day('2026-10-31') })).ok, false, 'no key: refuses rather than falling back to Yahoo');
@@ -212,8 +212,7 @@ test('with PRICE_SOURCE eodhd the licensed feed decides prices (split adjusted),
     assert.equal(r.ok, true, r.issues?.join()); assert.equal(S.stale(db), false);
     const stored = db.prepare("select c from shadow_bars where symbol='AAPL' order by date limit 1").get().c, want = series(0, '2026-10-30')[0].c;
     assert.ok(Math.abs(stored / want - 1) < 1e-3, 'old unadjusted prices were divided by the split');
-    const c = S.feedCompare(db);
-    assert.equal(c.firstName, 'EODHD'); assert.equal(c.covered, S.activeUniverse(db).length); assert.equal(c.bigGaps, 0); assert.ok(c.meanClosePct < 1e-3);
+    assert.equal(db.prepare('select count(*) n from shadow_bars_yahoo').get().n, 0, 'the second feed is no longer refreshed: nothing decides from it and it has no screen');
     assert.equal(S.view(db).source, 'EODHD end of day prices');
     assert.deepEqual(S.view(db).usage, { ok: true, used: 140, limit: 100000, plan: 'eod', date: '2026-10-31' });
     assert.ok(!JSON.stringify(db.prepare('select * from shadow_meta').all()).includes('secret@example.com'), 'the account email is never stored');
