@@ -4,9 +4,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { createScheduler } from '../src/schedule.js';
 
 const at = s => Date.parse(s + 'Z');
-function rig(start, results, db = new DatabaseSync(':memory:')) {
+function rig(start, results, db = new DatabaseSync(':memory:'), opts = {}) {
   let t = at(start), calls = 0; const queue = [...results];
-  const s = createScheduler({ db, at: '07:00', now: () => t, run: async () => { calls++; const r = queue.shift() ?? { ok: true, steps: 0 }; if (r instanceof Error) throw r; return r; } });
+  const s = createScheduler({ ...opts, db, at: '07:00', now: () => t, run: async () => { calls++; const r = queue.shift() ?? { ok: true, steps: 0 }; if (r instanceof Error) throw r; return r; } });
   return { s, db, calls: () => calls, set: x => { t = at(x); }, results: queue };
 }
 
@@ -25,8 +25,8 @@ test('a restart does not repeat a finished day, and a missed time is caught up',
   const c = rig('2026-11-03T15:00:00', []); await c.s.tick(); assert.equal(c.calls(), 1); // server was down at 07:00, ran when it came back
 });
 
-test('failures retry 30 minutes apart, at most three a day, and stay visible', async () => {
-  const r = rig('2026-11-02T07:00:00', [{ ok: false, issues: ['KO: HTTP_429'] }, new Error('network down'), { ok: false, issues: ['still bad'] }, { ok: true, steps: 1 }]);
+test('failures retry 30 minutes apart, stop at the daily limit, and stay visible', async () => {
+  const r = rig('2026-11-02T07:00:00', [{ ok: false, issues: ['KO: HTTP_429'] }, new Error('network down'), { ok: false, issues: ['still bad'] }, { ok: true, steps: 1 }], undefined, { retries: 3 });
   await r.s.tick(); assert.equal(r.calls(), 1); assert.deepEqual([r.s.status().last.ok, r.s.status().last.detail], [false, 'KO: HTTP_429']);
   r.set('2026-11-02T07:20:00'); await r.s.tick(); assert.equal(r.calls(), 1); // too soon
   r.set('2026-11-02T07:31:00'); await r.s.tick(); assert.equal(r.calls(), 2); assert.equal(r.s.status().last.detail, 'network down'); // a thrown error is recorded, not crashed on
@@ -52,4 +52,12 @@ test('a fetch that finds no newer session than expected is retried, then accepte
   assert.equal(r.s.status().last.ok, true); assert.match(r.s.status().last.detail, /no session newer than 2026-10-29/);
   r.set('2026-11-02T12:00:00'); await r.s.tick(); assert.equal(r.calls(), 3); // done for the day
   const ok = rig('2026-11-03T07:00:00', [{ ok: true, steps: 1, asOf: '2026-11-02' }]); await ok.s.tick(); assert.equal(ok.s.status().last.ok, true); assert.equal(ok.calls(), 1);
+});
+
+test('after three quick tries it carries on every three hours, so a slow provider needs no button', async () => {
+  const bad = { ok: false, issues: ['x'] }, r = rig('2026-11-02T07:00:00', [bad, bad, bad, bad, { ok: true, steps: 1 }]);
+  for (const t of ['07:00', '07:31', '08:02']) { r.set(`2026-11-02T${t}:00`); await r.s.tick(); }
+  r.set('2026-11-02T09:00:00'); await r.s.tick(); assert.equal(r.calls(), 3);
+  r.set('2026-11-02T11:03:00'); await r.s.tick(); assert.equal(r.s.status().last.tries, 4);
+  r.set('2026-11-02T14:04:00'); await r.s.tick(); assert.deepEqual([r.calls(), r.s.status().last.ok], [5, true]);
 });

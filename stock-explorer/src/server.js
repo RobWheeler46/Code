@@ -20,6 +20,7 @@ import * as Long from './longrun.js';
 import { CertTest, ACTIVE as CERT_ACTIVE } from './certtest.js';
 import { fetchQuote } from './eodhd.js';
 import { AutoTrader, due } from './autotrade.js';
+import { digest } from './digest.js';
 import { createAlerts, watch } from './alerts.js';
 import * as Instruments from './instruments.js';
 import { stopAll } from './killswitch.js';
@@ -212,13 +213,27 @@ if (ALERTS) {
       else autoLog = db.prepare('select id, kind, key, detail from auto_log where id > ? order by id limit 20').all(Number(from));
     }
     const l = SCHED?.status().last, res = await watch(ALERTS, { halt: LC?.ex.halted() ?? null, unknown: LC?.ex.unknown() ?? [], unprotected: LC?.unprotected() ?? [], failedExits: (LC?.failedExits() ?? []).filter(x => x.tries >= EXIT_TRIES),
-      fetchFailed: l && !l.ok ? { day: l.day, detail: l.detail } : null, stale: AUTO ? priceAge() : null, replaced: l?.ok && /history replaced/.test(l.detail ?? '') ? { day: l.day, detail: l.detail } : null, autoLog });
+      fetchFailed: l && !l.ok && l.tries >= 4 ? { day: l.day, detail: l.detail } : null, // quiet while the early retries run; the fourth, about 11:00, is still ahead of the buying window
+      stale: AUTO ? priceAge() : null, replaced: l?.ok && /history replaced/.test(l.detail ?? '') ? { day: l.day, detail: l.detail } : null, autoLog });
     const lost = res.some(r => r.key.startsWith('auto-log:') && !r.sent && r.reason !== 'COOLDOWN'); // a failed send is retried next minute
     if (autoLog.length && !lost) ALERTS.state('autoLogId', autoLog.at(-1).id);
+    await digest(ALERTS, digestSnap);
+  };
+  const digestSnap = () => { // read only when a summary is due
+    const s = Shadow.load(db), since = new Date(Date.now() - 7 * 864e5).getTime();
+      return { nav: s?.nav ?? [], halt: LC?.ex.halted() ?? null, stale: priceAge(), auto: !!AUTO?.enabled(),
+        holdings: (LC?.unprotectedOrHeld() ?? []).map(h => ({ symbol: Instruments.symbolFor(h.ticker), qty: h.need, covered: Math.abs(h.covered - h.need) < 1e-6 })),
+        log: AUTO ? db.prepare("select at, kind, detail from auto_log where at > ? and kind in ('BUY','FILLED','EXIT') order by id").all(since) : [] };
   };
   const go = () => look().catch(e => console.error('[alerts]', e));
   setInterval(go, 60000).unref(); setTimeout(go, 20000).unref();
   console.log('[alerts] phone alerts are on');
+}
+// Outside monitor: HEARTBEAT_URL is a ping address from a service such as healthchecks.io. The app calls it every five minutes and
+// that service alerts the owner when the calls stop, which is the one thing a switched off app cannot do for itself.
+if (/^https:\/\//.test(process.env.HEARTBEAT_URL ?? '')) {
+  const beat = () => fetch(process.env.HEARTBEAT_URL, { signal: AbortSignal.timeout(8000) }).catch(() => console.log('[heartbeat] ping failed'));
+  setInterval(beat, 5 * 60000).unref(); beat(); console.log('[heartbeat] outside monitor pings are on');
 }
 const autoView = () => AUTO ? AUTO.status() : { allowed: false, reason: LC ? 'AUTOTRADE_ALLOWED is not set to yes on the server' : 'no practice broker is connected' };
 

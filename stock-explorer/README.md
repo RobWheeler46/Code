@@ -286,3 +286,10 @@ The automatic buyer already skipped when the newest price was more than four day
 ## A simpler Practice page (version 2026.12.08.2)
 
 The Practice account page now opens with one status line (running, paused for old prices, or stopped with the reason and the Resume button), then what it holds now (quantity, price paid, stop price, whether the stop is in place), what happened recently, and the fill comparison. Share certification, the share check, fill tests and the automatic order limits moved into a closed "Setup and certification" section. Today shows the same status line, holdings and recent activity. The server's broker view gained a `holdings` list.
+
+## It tells you, you do not check (version 2026.12.26.1)
+
+- **Daily summary** phone alert each weekday from 15:00 UTC: running, paused or stopped; newest price date; orders that day; what is held and whether each has a stop; the picks against simply holding.
+- **Weekly scorecard** on Saturday from 09:00 UTC: the last five sessions and the whole run against holding, and the week's practice orders.
+- **Fetch retries** carry on through the day (07:00, 07:30, 08:00, then every three hours). The failure alert waits for the fourth try, about 11:00, which is still before the buying window.
+- **Outside monitor:** set `HEARTBEAT_URL` to a ping address (for example a free healthchecks.io check with a 5 minute period and 30 minutes grace). The app calls it every five minutes and the service alerts you when the calls stop.
