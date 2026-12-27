@@ -341,11 +341,11 @@ function maybeLoadCt() {
   api('GET', '/api/v1/certtest').then(j => { S.ct = j; }, () => {}).finally(() => { S.ctBusy = false; S.ctAt = Date.now(); if (S.ct && ['ARMED', 'ENTRY', 'EXIT'].includes(S.ct.state)) setTimeout(render, 16000); render(); });
 }
 function practicePage() {
-  return head('Practice account', 'Your Trading 212 practice account: pretend money, real orders. Nothing here touches real money.') + practiceStatus() + holdingsTable() + recentActivity() + execSection()
+  return head('Practice account', 'Your Trading 212 practice account: pretend money, real orders. Nothing here touches real money.') + practiceStatus() + execSection()
     + `<details class="card" id="setup" ${S.setupOpen ? 'open' : ''}><summary><b>Setup and certification</b> <span class="sub">shares certified, share check, fill tests, automatic order limits</span></summary>${stopAllNote()}${brokerCard()}${autoCard()}${certCard()}</details>`;
 }
 
-// Practice trading in one place: is it running, what is held, what just happened. Used by the Practice page and by Home.
+// Practice trading in one place: is it running, what is held, what just happened. Used by Home; the Practice page shows only the status.
 function practiceHeadline() {
   const b = S.br, u = S.au, nw = u?.nextWindow;
   if (!b?.configured) return { bad: false, text: 'Not connected to the practice broker.' };
