@@ -147,7 +147,7 @@ function realPage(sh, part = 'paper') {
   const provenance = `<h3>Where the prices came from</h3>${table(['Symbol', 'Latest session', 'Fetched', 'Fingerprint'], sh.provenance.map(p => tr([esc(p.symbol), esc(p.asof), esc(p.fetched.slice(0, 16).replace('T', ' ')), `<code>${p.sha}</code>`])))}
       <p class="sub">Prices: ${esc(sh.source)}. Accounts: ${esc(sh.accounts.source)}, fetched ${esc((sh.accounts.fetched || 'never').slice(0, 10))}. ${sh.sessions} sessions from ${sh.firstDate}. Assumed spread 4 basis points, not measured. Fixed history: if a stored price is later revised, the run stops instead of changing past decisions.</p>`;
   if (part === 'research') return head('Research', 'Does the scoring predict anything, where the data came from, and the reset.') +
-    `<p class="notice">${esc(MOOD[sh.regime] || '')} ${accountsNote(sh.accounts)}<br>Learned forecast ${help('model_predictive')}: ${esc(fcStatus(sh.model))}</p>` + researchSummary(sh) + `<details${a ? ' open' : ''}><summary><b>The detail behind these</b></summary>` + signalSection(a) + councilSection(a) + leftOutSection(a, sh) + longSection(a) + feedSection() + '</details>' +
+    `<p class="notice">${esc(MOOD[sh.regime] || '')} ${accountsNote(sh.accounts)}<br>Learned forecast ${help('model_predictive')}: ${esc(fcStatus(sh.model))}</p>` + researchSummary(sh) + `<details id="behind"${(S.behindOpen ?? a) ? ' open' : ''}><summary><b>The detail behind these</b></summary>` + signalSection(a) + councilSection(a) + leftOutSection(a, sh) + longSection(a) + feedSection() + '</details>' +
     (a ? `${provenance}<h3>Readiness checks</h3>${table(['Check', 'Result'], sh.checks.map(c => tr([esc(c.name), c.pass ? 'Pass' : '<b class="err">FAIL</b>'])))}<h3>Start again</h3>${resetRow()}`
       : '<p class="sub">Choose Advanced to see the data sources, the readiness checks and the reset.</p>');
   return head('Paper run', `Latest finished session ${sh.asOf}. Real prices, pretend money, no orders. ${help('real_prices')}`) + upd('Fetch the latest prices') +
@@ -407,6 +407,7 @@ function render() {
   else body = chips(LAB, w.sec, id => '#lab/' + id, 'Detail sections') + (w.sec === 'paper' ? realPage(S.sh, 'paper') : w.sec === 'research' ? realPage(S.sh, 'research') : w.sec === 'checklist' ? checklistPage() : practicePage());
   $('#main').innerHTML = body;
   $('#setup')?.addEventListener('toggle', e => { S.setupOpen = e.target.open; });
+  $('#behind')?.addEventListener('toggle', e => { S.behindOpen = e.target.open; });
   document.title = `${AREAS.find(a => a[0] === w.area)[1]}${w.sec ? ' · ' + LAB.find(s => s[0] === w.sec)[1] : ''} | Stock Explorer AI`;
   if (w.area === 'today' || w.sec === 'checklist') maybeLoadGo();
   if (w.sec === 'research') { maybeLoadFc(); maybeLoadLh(); maybeLoadResearch(); }
